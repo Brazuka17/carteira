@@ -35,14 +35,14 @@
   const sec = (k, ic, ti, s, corpo, abre) => `<details class="sec" ${k ? `data-ab="${E(k)}"` : ""} ${(k && AB.has(k)) || (abre && !(k && AB.has("-" + k))) ? "open" : ""}><summary><span class="ic" aria-hidden="true">${ic}</span><span class="res"><b>${ti}</b>${s ? `<span class="small muted">${s}</span>` : ""}</span></summary><div class="cx">${corpo}</div></details>`;
   const lembra = el => el.querySelectorAll("details[data-ab]").forEach(d => d.ontoggle = () => { const k = d.dataset.ab; AB.delete(k); AB.delete("-" + k); AB.add(d.open ? k : "-" + k); try { sessionStorage.setItem("cart_ab", JSON.stringify([...AB])); } catch (e) { } });
   // Modo simples (Comprar e Avisos, letra grande) ou completo (todas as telas); vale só neste aparelho
-  const EXTRAS = [["ofertas", "🏷️", "Ofertas"], ["carteira", "💳", "Carteira"], ["economia", "📈", "Economia"]];
+  const EXTRAS = [["ofertas", "🏷️", "Ofertas"], ["mercado", "🧺", "Mercado"], ["carteira", "💳", "Carteira"], ["economia", "📈", "Economia"]];
   const usoAt = () => ls("cart_modo", "completo") === "simples" ? "simples" : "completo";
   const ligados = () => ls("cart_extras", []);
 
   /* ---------- Abas lidas ---------- */
   const ABAS = {
     itens: "Carteira_Itens!A1:Z600", ofertas: "Carteira_Ofertas!A1:Z3000", economia: "Carteira_Economia!A1:N5000", lojas: "Carteira_Lojas!A1:H600",
-    buscas: "Carteira_Buscas!A1:K2000", promos: "Promos_Pontos!A1:L2000",
+    buscas: "Carteira_Buscas!A1:K2000", promos: "Promos_Pontos!A1:L2000", mLista: "Mercado_Lista!A1:N800", mPrecos: "Mercado_Precos!A1:M8000",
     anuidades: "Anuidades_Clubes!A1:K300", vip: "Cartoes_Beneficiarios!A1:I300", mAzul: "Milheiro_Azul_Versoes!A1:J300", mOutros: "Milheiro_Outros_Versoes!A1:K300"
   };
   const TIPOS_ITEM = [["Cartão", "💳", "cartao"], ["Programa de pontos", "✈️", "programa"], ["Clube", "🏷️", "clube"], ["Assinatura", "📺", "clube"],
@@ -53,7 +53,15 @@
     ["portal", "Portal de cashback ou pontos", "🔗"], ["cartao", "Cartão", "💳"], ["beneficio", "Benefício (sem valor na compra)", "⭐"], ["programa", "Programa de pontos", "✈️"]];
   const GANHOS = ["pts/R$", "% cashback", "% desconto", "R$ desconto", "—"];
   const CATS = ["Mercado", "Restaurante e delivery", "Farmácia", "Combustível", "Transporte e Uber", "Estacionamento e pedágio", "Viagem", "Eletrônicos", "Casa", "Roupas", "Pets", "Cinema e lazer", "Streaming e assinaturas", "Educação", "Saúde", "Outros"];
-  const TIPOS_CX = [["carteira_uso", "✅", "Vantagem usada"], ["carteira_item", "💳", "Item da carteira"], ["carteira_oferta", "🏷️", "Oferta"]];
+  const TIPOS_CX = [["carteira_uso", "✅", "Vantagem usada"], ["carteira_item", "💳", "Item da carteira"], ["carteira_oferta", "🏷️", "Oferta"], ["mercado_item", "🧺", "Item do mercado"], ["mercado_preco", "🏷️", "Preço de mercado"]];
+  // Mercado: o que precisa escolher na hora fica sempre na loja; o resto vai para onde o preço por unidade for menor
+  const FRESCOS = /hortifruti|fruta|verdura|legume|carne|a[çc]ougue|peixe|frango|padaria|p[ãa]o|frios|feira|ovos/i;
+  const CATS_MERC = ["Limpeza", "Higiene", "Papel", "Mercearia", "Bebidas", "Enlatados e conservas", "Laticínios longa vida", "Pet", "Hortifruti", "Carnes", "Padaria", "Frios", "Outros"];
+  const LOJA_FISICA = /assa[íi]|atacad[ãa]o|loja|mercado f[íi]sico/i; // referência da loja onde vocês vão
+  const FRETE = [["Sam's", "pedido mínimo e frete a conferir no app com o CEP de casa (em 2022: mínimo R$ 150, frete R$ 24,90, grátis acima de R$ 749,99)"],
+    ["Mercado Livre", "Supermercado com frete grátis a partir de ~R$ 199 (regra de 2025; o Meli+ não costuma cobrir supermercado)"],
+    ["iFood", "Assaí Mooca no iFood: pedido mínimo R$ 30, taxa R$ 24,99 (visto em 05/12/2026); Clube iFood pode zerar a taxa"],
+    ["Amazon", "Prime: frete grátis; Programe e Poupe dá desconto extra em compra recorrente"]];
   TIPOS_CX.forEach(t => { if (!C.TIPOS.some(x => x[0] === t[0])) C.TIPOS.push(t); });
 
   async function load() {
@@ -138,8 +146,109 @@
     M.economia.sort((a, b) => (b.data || 0) - (a.data || 0));
     // Lojas que vocês mais usam (das faturas)
     M.lojas = tabela(raw.lojas).map(o => ({ nome: pega(o, "loja"), cat: pega(o, "categoria"), n: P.num(pega(o, "compras_em_12_meses", "compras_12m")), gasto: P.num(pega(o, "gasto_em_12_meses_r", "gasto_12m_r")), apelidos: lista(pega(o, "apelidos", "como_aparece_na_fatura")) })).filter(l => l.nome);
+    M.merc = mercado(raw);
     return M;
   }
+
+  /* ---------- Mercado: internet × loja ---------- */
+  // Número com vírgula decimal ("0,065" é 0,065, não 65); número do Sheets passa direto
+  const numBR = v => { if (typeof v === "number") return v; const s = String(v ?? "").trim(); if (!s) return null;
+    const n = Number(/,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s); return isFinite(n) ? n : null; };
+  function mercado(raw) {
+    const its = tabela(raw.mLista).map(o => ({ id: String(pega(o, "id") || chave(pega(o, "item"))), nome: String(pega(o, "item")), cat: String(pega(o, "categoria")), marca: String(pega(o, "marca")), tam: String(pega(o, "tamanho")), un: String(pega(o, "unidade")),
+      onde: String(pega(o, "onde")), freq: P.num(pega(o, "frequencia_dias")), ult: P.date(pega(o, "ultima_compra")), origem: String(pega(o, "origem")), obs: String(pega(o, "observacao")), pend: "" })).filter(i => i.nome);
+    const prs = tabela(raw.mPrecos).map(o => ({ data: P.date(pega(o, "data")), item: String(pega(o, "item_id")), loja: String(pega(o, "loja")), prod: String(pega(o, "produto")), emb: String(pega(o, "embalagem")),
+      preco: P.num(pega(o, "preco_r")), qtd: numBR(pega(o, "qtd_unidades")), pu: numBR(pega(o, "preco_por_unidade")), un: String(pega(o, "unidade")), fonte: String(pega(o, "fonte")), selo: String(pega(o, "selo")), link: String(pega(o, "link")) }))
+      .map(p => (p.preco > 0 && p.qtd > 0 ? { ...p, pu: p.preco / p.qtd } : p)).filter(p => p.item && p.pu > 0);
+    // O que foi lançado no app e a rotina ainda não levou para a planilha
+    C.todas().filter(o => o.tipo === "mercado_item" && !/^lan[çc]ad/i.test(o.sit)).forEach(o => { const d = (o.extra && o.extra.d) || {}; if (!d.item) return; const k = chave(d.item);
+      if (!its.some(i => i.id === k || sem(i.nome) === sem(d.item))) its.push({ id: k, nome: d.item, cat: d.categoria || "", marca: d.marca || "", tam: d.tamanho || "", un: "", onde: d.onde || "", freq: P.num(d.frequencia_dias), ult: null, origem: "App", obs: d.observacao || "", pend: o.local ? "só neste aparelho" : "aguardando a rotina" }); });
+    C.todas().filter(o => o.tipo === "mercado_preco" && !/^lan[çc]ad/i.test(o.sit)).forEach(o => { const d = (o.extra && o.extra.d) || {}; const pu = numBR(d.preco_por_unidade);
+      if (d.item_id && pu > 0) prs.push({ data: P.date(o.data), item: d.item_id, loja: d.loja || "", prod: d.produto || "", emb: d.embalagem || "", preco: P.num(d.preco_r), pu, un: d.unidade || "", fonte: "App", selo: "Real", link: "" }); });
+    const linhas = its.map(i => {
+      // Último preço de cada loja (o mais recente vale)
+      const porLoja = new Map();
+      prs.filter(p => p.item === i.id).sort((a, b) => (b.data || 0) - (a.data || 0)).forEach(p => { const k = sem(p.loja); if (!porLoja.has(k)) porLoja.set(k, p); });
+      const ps = [...porLoja.values()].sort((a, b) => a.pu - b.pu);
+      const fis = ps.filter(p => LOJA_FISICA.test(p.loja)), onl = ps.filter(p => !LOJA_FISICA.test(p.loja));
+      const fresco = FRESCOS.test(i.cat) || /loja/i.test(i.onde);
+      const mf = fis[0] || null, mo = onl[0] || null;
+      let dest = "?", dif = null;
+      if (fresco) dest = "loja";
+      else if (/internet|online/i.test(i.onde)) dest = "internet";
+      else if (mo && mf) { dif = (mo.pu - mf.pu) / mf.pu; dest = dif <= 0.03 ? "internet" : "loja"; } // até 3% a mais na internet ainda compensa: chega em casa
+      else if (mo) dest = "internet"; else if (mf) dest = "loja";
+      return { i, ps, mf, mo, dest, dif, fresco };
+    });
+    const ultData = prs.map(p => p.data).filter(Boolean).sort((a, b) => b - a)[0] || null;
+    return { linhas, nPrecos: prs.length, ultData, faltaAba: (raw.faltam || []).filter(x => /^Mercado_/.test(x)) };
+  }
+
+  function telaMercado(el, M) {
+    const G = M.merc, L = G.linhas, S = { q: "" };
+    const net = L.filter(x => x.dest === "internet"), loja = L.filter(x => x.dest === "loja"), sem_ = L.filter(x => x.dest === "?");
+    const un = p => p ? P.brl(p.pu, p.pu < 1 ? 3 : 2) + (p.un ? "/" + E(p.un) : "") : "—";
+    const tg = t => CFG.telegram + "?text=" + encodeURIComponent(t);
+    const porLoja = {}; net.forEach(x => { const k = x.mo ? x.mo.loja : "Escolher a loja"; (porLoja[k] = porLoja[k] || []).push(x); });
+    const linha = x => `<div class="item"><div class="lin" style="justify-content:space-between"><span class="t">${E(x.i.nome)}${x.i.tam ? ` <span class="small muted">${E(x.i.tam)}</span>` : ""}${x.i.pend ? ` <span class="pill warn">${E(x.i.pend)}</span>` : ""}</span>
+      ${x.dif !== null ? `<span class="pill ${x.dif <= 0 ? "good" : "warn"}">${x.dif <= 0 ? P.pct(-x.dif, 0) + " mais barato online" : P.pct(x.dif, 0) + " mais caro online"}</span>` : x.fresco ? '<span class="pill">escolher na hora</span>' : ""}</div>
+      <div class="m">${x.ps.length ? x.ps.map(p => `${E(p.loja)} ${un(p)}${/estim/i.test(p.selo) ? " (≈)" : ""}`).join(" · ") : "sem preço ainda"}</div></div>`;
+    el.innerHTML = `<section class="card"><h2>Mercado: internet × loja</h2>
+      <p class="sub">O padronizado (limpeza, higiene, papel, enlatados, longa vida) chega em casa. No Assaí fica o que precisa escolher: fruta, carne, pão, frios. Menos carrinho, menos peso, menos tempo.</p>
+      <div class="tiles"><div class="tile"><div class="k">Pedir pela internet</div><div class="v">${net.length}</div><div class="d">itens</div></div>
+      <div class="tile"><div class="k">Comprar no mercado</div><div class="v">${loja.length}</div><div class="d">itens</div></div>
+      <div class="tile"><div class="k">Preços lidos</div><div class="v">${G.nPrecos}</div><div class="d">${G.ultData ? "último em " + P.dmy(G.ultData) : "nenhum ainda"}</div></div></div>
+      ${G.faltaAba.length ? `<p class="aviso small">Ainda não existe na planilha: ${E(G.faltaAba.join(", "))}.</p>` : ""}
+      <div class="filters"><button class="primary small" data-novo>➕ Item da lista</button><button class="small" data-preco>🏷️ Registrar preço</button><a class="btn small" href="${E(tg("mercado: comparar preços agora"))}" target="_blank" rel="noopener noreferrer">🔎 Comparar agora</a></div></section>
+      ${sec("mer:net", "📦", `Pedir pela internet (${net.length})`, Object.keys(porLoja).map(E).join(" · ") || "nada ainda",
+        Object.keys(porLoja).length ? Object.entries(porLoja).map(([lj, xs]) => `<h3>${E(lj)} <span class="small muted">(${xs.length})</span></h3><div class="list">${xs.map(linha).join("")}</div>`).join("") + `<p class="small muted">Junte tudo num pedido grande por loja, para o frete não comer a economia.</p>` : '<p class="empty">Nada ainda.</p>', true)}
+      ${sec("mer:loja", "🛒", `Comprar no mercado (${loja.length})`, loja.length ? E(loja.slice(0, 3).map(x => x.i.nome).join(" · ")) : "nada ainda", loja.length ? `<div class="list">${loja.map(linha).join("")}</div>` : '<p class="empty">Nada ainda.</p>')}
+      ${sem_.length ? sec("mer:sem", "❔", `Sem preço para comparar (${sem_.length})`, E(sem_.slice(0, 3).map(x => x.i.nome).join(" · ")), `<div class="list">${sem_.map(linha).join("")}</div><p class="small muted">A rotina procura o preço; você também pode mandar print.</p>`) : ""}
+      ${sec("mer:frete", "🚚", "Frete e mínimo de cada loja", "pedido grande compensa", `<div class="list">${FRETE.map(f => `<div class="item"><b>${E(f[0])}</b><div class="m">${E(f[1])}</div></div>`).join("")}</div>`)}
+      ${sec("mer:fontes", "📥", "Como entra o que vocês compram", "4 jeitos", `<div class="list">
+        <div class="item"><b>➕ Lista digitada</b><div class="m">Botão "Item da lista" acima: nome, marca, tamanho e de quanto em quanto tempo compram.</div></div>
+        <div class="item"><b>📷 Foto do cupom</b><div class="m">Depois do mercado, mande a foto do cupom pelo Telegram. A rotina lê os itens, soma à lista e guarda o preço do Assaí.</div><a class="btn small" href="${E(tg("mercado: foto do cupom"))}" target="_blank" rel="noopener noreferrer">Abrir o Telegram</a></div>
+        <div class="item"><b>🧾 Nota Fiscal Paulista</b><div class="m">Com CPF na nota, a Sefaz guarda cada cupom com os itens. Você entra no site (o Claude não digita senha) e pede pelo Telegram para ler.</div><a class="btn small" href="${E(tg("mercado: ler Nota Fiscal Paulista (já entrei no site)"))}" target="_blank" rel="noopener noreferrer">Já entrei, pode ler</a></div>
+        <div class="item"><b>📱 App Meu Assaí</b><div class="m">Se o app mostrar as compras, mande print pelo Telegram.</div></div></div>`)}
+      ${sec("mer:tudo", "📋", `Todos os itens (${L.length})`, "preço por unidade em cada loja", `<input type="search" data-q placeholder="Buscar item" aria-label="Buscar item do mercado" style="width:100%"><div data-l></div>`)}
+      ${explica("Como a escolha é feita", "Compara o último preço por unidade (litro, kg, rolo, metro) de cada loja. Se a internet sair até 3% mais cara, ainda vai para a internet, porque chega em casa e poupa tempo e peso. Fruta, carne, pão e frios ficam sempre na loja. Preço do Assaí vem do cupom; sem cupom, usa o Atacadão como referência e marca (≈). iFood e Amazon entram por print, porque os sites bloqueiam leitura automática.")}`;
+    const desenha = () => { const q = sem(S.q), xs = L.filter(x => !q || sem(x.i.nome + " " + x.i.marca + " " + x.i.cat).includes(q));
+      el.querySelector("[data-l]").innerHTML = xs.length ? `<div class="list">${xs.map(linha).join("")}</div>` : '<p class="empty">Nenhum item.</p>'; };
+    el.querySelector("[data-q]").oninput = e => { S.q = e.target.value; desenha(); }; desenha();
+    el.querySelector("[data-novo]").onclick = () => formMercItem();
+    el.querySelector("[data-preco]").onclick = () => formMercPreco(L);
+    lembra(el);
+  }
+
+  function formMercItem() {
+    const d = P.janela("🧺 Item da lista do mercado", `<form class="formb">
+      <label class="tudo">Item<input name="item" required maxlength="80" placeholder="Ex.: Papel higiênico folha dupla"></label>
+      <label>Marca<input name="marca" maxlength="40" placeholder="Ex.: Neve"></label><label>Tamanho<input name="tamanho" maxlength="30" placeholder="Ex.: 12 rolos 30 m"></label>
+      <label>Categoria<select name="categoria">${CATS_MERC.map(c => `<option>${c}</option>`).join("")}</select></label>
+      <label>Onde comprar<select name="onde"><option value="">Decidir pelo preço</option><option>Internet</option><option>Loja</option></select></label>
+      <label>A cada quantos dias<input name="frequencia_dias" inputmode="numeric" placeholder="Ex.: 30"></label>
+      <label class="tudo">Observação<input name="observacao" maxlength="120"></label>
+      <p class="tudo small muted" data-m role="status"></p><button class="primary tudo">Salvar</button></form><p class="small muted">Aparece na hora. A rotina leva para a aba Mercado_Lista e procura os preços.</p>`);
+    d.querySelector("form").onsubmit = ev => { ev.preventDefault(); const x = Object.fromEntries(new FormData(ev.target)); x.item = x.item.trim(); if (!x.item) return;
+      if (!C.add("mercado_item", { data: ymd(new Date()), cartao: x.item, desc: "Mercado: " + x.item, extra: { d: x } })) return; d.close(); P.redesenha(); };
+  }
+
+  function formMercPreco(L) {
+    const d = P.janela("🏷️ Registrar preço", `<form class="formb">
+      <label class="tudo">Item<select name="item_id" required>${L.map(x => `<option value="${E(x.i.id)}">${E(x.i.nome)}</option>`).join("")}</select></label>
+      <label>Loja<input name="loja" required maxlength="40" list="mer-lojas" placeholder="Ex.: Assaí Tatuapé"><datalist id="mer-lojas">${["Assaí Tatuapé", "Sam's", "Mercado Livre", "Amazon", "iFood Assaí"].map(l => `<option>${l}</option>`).join("")}</datalist></label>
+      <label>Preço pago (R$)<input name="preco_r" required inputmode="decimal" placeholder="Ex.: 31,98"></label>
+      <label>Quantas unidades vêm<input name="qtd" required inputmode="decimal" placeholder="Ex.: 8 (sabonetes) ou 5 (litros)"></label>
+      <label>Unidade<input name="unidade" maxlength="10" placeholder="un, L, kg, rolo, m"></label>
+      <label class="tudo">Produto e embalagem<input name="produto" maxlength="100" placeholder="Ex.: Dove Original 8x90g"></label>
+      <p class="tudo small muted" data-m role="status"></p><button class="primary tudo">Salvar</button></form>`);
+    if (!L.length) { d.querySelector("form").innerHTML = '<p class="empty">Cadastre um item da lista primeiro.</p>'; return; }
+    d.querySelector("form").onsubmit = ev => { ev.preventDefault(); const x = Object.fromEntries(new FormData(ev.target)); const pr = P.num(x.preco_r), q = P.num(x.qtd), msg = d.querySelector("[data-m]");
+      if (!(pr > 0) || !(q > 0)) { msg.textContent = "Preencha preço e quantidade com números."; return; }
+      x.preco_por_unidade = +(pr / q).toFixed(4); x.embalagem = x.qtd + " " + (x.unidade || "un");
+      if (!C.add("mercado_preco", { data: ymd(new Date()), cartao: x.loja, desc: "Preço: " + (L.find(l => l.i.id === x.item_id) || { i: { nome: x.item_id } }).i.nome + " em " + x.loja, valor: pr, extra: { d: x } })) return; d.close(); P.redesenha(); };
+  }
+
   function item(o, origem) {
     const tipo = pega(o, "tipo") || "Benefício", tp = TIPOS_ITEM.find(t => sem(t[0]) === sem(tipo));
     const final = String(pega(o, "final_do_cartao", "final")).replace(/\D/g, "").slice(-4);
@@ -539,13 +648,14 @@
       carteira: { id: "carteira", label: "Carteira", ic: "💳", render: el => telaCarteira(el, M) },
       avisos: { id: "avisos", label: "Avisos" + (nAv ? " (" + nAv + ")" : ""), curto: "Avisos", ic: "🔔", render: el => telaAvisos(el, M, AV) },
       economia: { id: "economia", label: "Economia", ic: "📈", render: el => telaEconomia(el, M) },
+      mercado: { id: "mercado", label: "Mercado", ic: "🧺", render: el => telaMercado(el, M) },
       opcoes: { id: "opcoes", label: "Opções", ic: "⚙️", render: telaOpcoes }
     };
-    const ids = uso === "simples" ? ["comprar", ...EXTRAS.map(x => x[0]).filter(x => on.includes(x)), "avisos", "opcoes"] : ["comprar", "ofertas", "carteira", "avisos", "economia", "opcoes"];
+    const ids = uso === "simples" ? ["comprar", ...EXTRAS.map(x => x[0]).filter(x => on.includes(x)), "avisos", "opcoes"] : ["comprar", "ofertas", "mercado", "carteira", "avisos", "economia", "opcoes"];
     P.tabs(root, ids.map(k => T[k]), "beneficios");
   }
 
   // Exposto para testes (sem dados pessoais)
-  P._carteira = { model, ranking, milheiro, avisos, tabela };
+  P._carteira = { model, ranking, milheiro, avisos, tabela, mercado };
   P.start({ id: "beneficios", title: "Carteira de Benefícios", home: "/paineis/", load, render });
 })();
