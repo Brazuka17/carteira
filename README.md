@@ -19,6 +19,16 @@ App pessoal (PWA) que junta cartões, programas de pontos, clubes, assinaturas, 
 - O botão "Buscar ofertas agora" abre o Telegram com o pedido pronto ("ofertas: buscar agora"); o Claude no computador de casa roda a rotina e grava nas abas. O app não guarda chave do bot.
 - A mesma rotina roda sozinha todo dia às 12h. Só leitura nos sites, sem ativar ofertas nem fazer login.
 
+## Para você agora (v1.6)
+- Primeira tela. Mostra até 5 oportunidades, das mais urgentes para as menos:
+  - benefício do mês que vence antes da renovação;
+  - pontos vencendo;
+  - oferta nova ou acabando numa loja que vocês usam;
+  - renovação perto;
+  - faxina.
+- "O que vou fazer?": 8 situações (comida, mercado, compra online, lazer, carro, transporte, viagem, streaming). Cada uma mostra os benefícios fixos, as ofertas e o melhor cartão.
+- A faxina mostra um item por vez, com a pendência anotada. As opções são manter, corrigir, cancelei ou pular. A resposta vai para a caixa, como `carteira_item` com `pendencia: "—"`.
+
 ## Mercado: internet × loja (v1.4)
 - Tela Mercado. O padronizado (limpeza, higiene, papel, enlatados, longa vida) vai para a loja online com o menor preço por unidade. Se a internet sair até 3% mais cara, ainda vai para a internet, porque chega em casa. Fruta, carne, pão e frios ficam sempre na loja física.
 - Lê `Mercado_Lista` e `Mercado_Precos`. Itens e preços lançados no app vão para a caixa com os tipos `mercado_item` e `mercado_preco`.
@@ -37,7 +47,7 @@ App pessoal (PWA) que junta cartões, programas de pontos, clubes, assinaturas, 
 - `sw.js` — cache só dos arquivos do app; nunca dos dados.
 
 ## Colunas das abas (a ordem pode mudar; o app acha pelo nome)
-- **Carteira_Itens:** ID · Nome · Tipo · Camada · Titular · Bandeira · Final do cartão · Custo (R$) · Periodicidade · Próxima cobrança · Pago com · Lojas · Categorias · Ganho · Valor do ganho · Programa dos pontos · Benefícios · Pontos vencem em · Meta · Situação · Fonte · Conferido em · Link
+- **Carteira_Itens:** ID · Nome · Tipo · Camada · Titular · Bandeira · Final do cartão · Custo (R$) · Periodicidade · Próxima cobrança · Pago com · Lojas · Categorias · Ganho · Valor do ganho · Programa dos pontos · Benefícios · Pontos vencem em · Meta · Situação · Fonte · Conferido em · Link · Benefício do mês · Situações (comida; mercado; online; lazer; carro; transporte; viagem; streaming) · Pendência ("—" = nada a conferir)
 - **Carteira_Ofertas:** ID · Fonte · Programa · Camada · Loja · Categoria · Ganho · Valor · Programa dos pontos · Cupom · Mínimo (R$) · Teto (R$) · Válida de · Válida até · Quem · Exige cartão ou bandeira · Condições · Link · Lido em · Selo · Visto em · Busca · Tipo de vantagem
 - **Tipo de vantagem** (v1.5) é o que você ganha. Pode ser:
   - `Assinatura ou renovação de clube`: só ao assinar ou renovar. Fica fora do ranking de compra e do Top 10, e o Mínimo é o valor da assinatura;

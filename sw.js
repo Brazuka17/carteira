@@ -1,6 +1,6 @@
 ﻿/* Service worker: guarda sÃ³ os arquivos do app (cÃ³digo, estilos, Ã­cones) para abrir rÃ¡pido e offline.
    Nunca guarda respostas do Google (dados das planilhas ou login). */
-const VERSION = "carteira-v4";
+const VERSION = "carteira-v5";
 const SHELL = ["./", "app.css", "config.js", "core.js", "tema.js", "extras.js", "icones.js",
   "beneficios/", "beneficios/manifest.webmanifest", "modules/beneficios.js", "icons/beneficios-192.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())); });
