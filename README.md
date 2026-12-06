@@ -38,7 +38,16 @@ App pessoal (PWA) que junta cartões, programas de pontos, clubes, assinaturas, 
 
 ## Colunas das abas (a ordem pode mudar; o app acha pelo nome)
 - **Carteira_Itens:** ID · Nome · Tipo · Camada · Titular · Bandeira · Final do cartão · Custo (R$) · Periodicidade · Próxima cobrança · Pago com · Lojas · Categorias · Ganho · Valor do ganho · Programa dos pontos · Benefícios · Pontos vencem em · Meta · Situação · Fonte · Conferido em · Link
-- **Carteira_Ofertas:** ID · Fonte · Programa · Camada · Loja · Categoria · Ganho · Valor · Programa dos pontos · Cupom · Mínimo (R$) · Teto (R$) · Válida de · Válida até · Quem · Exige cartão ou bandeira · Condições · Link · Lido em · Selo · Visto em · Busca
+- **Carteira_Ofertas:** ID · Fonte · Programa · Camada · Loja · Categoria · Ganho · Valor · Programa dos pontos · Cupom · Mínimo (R$) · Teto (R$) · Válida de · Válida até · Quem · Exige cartão ou bandeira · Condições · Link · Lido em · Selo · Visto em · Busca · Tipo de vantagem
+- **Tipo de vantagem** (v1.5) é o que você ganha. Pode ser:
+  - `Assinatura ou renovação de clube`: só ao assinar ou renovar. Fica fora do ranking de compra e do Top 10, e o Mínimo é o valor da assinatura;
+  - `Cupom de desconto`;
+  - `Desconto direto no preço`;
+  - `Cashback`;
+  - `Pontos e milhas`;
+  - `Benefício fixo`.
+
+  Vazio = o app deduz pelo Ganho, pela Camada e pelas Condições. O app mostra também o "% efetivo" (pontos pelo milheiro do dia).
 - **Carteira_Buscas:** ID · Início · Fim · Gatilho · Situação · Fontes lidas · Fontes com erro · Ofertas novas · Já conhecidas · Destaques · Observação
 - **Carteira_Economia:** Data · Quem · Item · Loja · Valor da compra (R$) · Economia (R$) · Pontos · Programa · Origem · Selo · Observação
 - **Carteira_Lojas:** Loja · Categoria · Compras em 12 meses · Gasto em 12 meses (R$) · Apelidos
