@@ -78,6 +78,12 @@
     ["Mercado Livre", "Supermercado com frete grátis a partir de ~R$ 199 (regra de 2025; o Meli+ não costuma cobrir supermercado)"],
     ["iFood", "Assaí Mooca no iFood: pedido mínimo R$ 30, taxa R$ 24,99 (visto em 05/12/2026); Clube iFood pode zerar a taxa"],
     ["Amazon", "Prime: frete grátis; Programe e Poupe dá desconto extra em compra recorrente"]];
+  // v1.7: link para abrir a loja ou o app (no celular, o endereço oficial abre o app se ele estiver instalado)
+  const LINKS = [[/ifood/, "https://www.ifood.com.br/"], [/sam'?s/, "https://www.samsclub.com.br/"], [/meli\+|mercado livre/, "https://www.mercadolivre.com.br/"],
+    [/amazon|prime video/, "https://www.amazon.com.br/"], [/uber eats/, "https://www.ubereats.com/br"], [/uber/, "https://m.uber.com/"], [/netflix/, "https://www.netflix.com/"],
+    [/disney/, "https://www.disneyplus.com/"], [/livelo/, "https://www.livelo.com.br/"], [/magalu|magazine luiza/, "https://www.magazineluiza.com.br/"]];
+  const linkDe = (nome, l) => P.safeUrl(l || "") || (LINKS.find(x => x[0].test(sem(nome))) || [])[1] || "";
+  const abrir = (nome, l, txt) => { const u = linkDe(nome, l); return u ? `<a class="btn small" href="${E(u)}" target="_blank" rel="noopener noreferrer">↗ ${E(txt || "Abrir " + nome)}</a>` : ""; };
   TIPOS_CX.forEach(t => { if (!C.TIPOS.some(x => x[0] === t[0])) C.TIPOS.push(t); });
 
   async function load() {
@@ -215,7 +221,7 @@
       <div class="tile"><div class="k">Comprar no mercado</div><div class="v">${loja.length}</div><div class="d">itens</div></div>
       <div class="tile"><div class="k">Preços lidos</div><div class="v">${G.nPrecos}</div><div class="d">${G.ultData ? "último em " + P.dmy(G.ultData) : "nenhum ainda"}</div></div></div>
       ${G.faltaAba.length ? `<p class="aviso small">Ainda não existe na planilha: ${E(G.faltaAba.join(", "))}.</p>` : ""}
-      <div class="filters"><button class="primary small" data-novo>➕ Item da lista</button><button class="small" data-preco>🏷️ Registrar preço</button><a class="btn small" href="${E(tg("mercado: comparar preços agora"))}" target="_blank" rel="noopener noreferrer">🔎 Comparar agora</a></div></section>
+      <div class="filters"><button class="primary small" data-sams>🏷️ Promoções do Sam's hoje</button><button class="small" data-novo>➕ Item da lista</button><button class="small" data-preco>🏷️ Registrar preço</button><a class="btn small" href="${E(tg("mercado: comparar preços agora"))}" target="_blank" rel="noopener noreferrer">🔎 Comparar agora</a></div></section>
       ${sec("mer:net", "📦", `Pedir pela internet (${net.length})`, Object.keys(porLoja).map(E).join(" · ") || "nada ainda",
         Object.keys(porLoja).length ? Object.entries(porLoja).map(([lj, xs]) => `<h3>${E(lj)} <span class="small muted">(${xs.length})</span></h3><div class="list">${xs.map(linha).join("")}</div>`).join("") + `<p class="small muted">Junte tudo num pedido grande por loja, para o frete não comer a economia.</p>` : '<p class="empty">Nada ainda.</p>', true)}
       ${sec("mer:loja", "🛒", `Comprar no mercado (${loja.length})`, loja.length ? E(loja.slice(0, 3).map(x => x.i.nome).join(" · ")) : "nada ainda", loja.length ? `<div class="list">${loja.map(linha).join("")}</div>` : '<p class="empty">Nada ainda.</p>')}
@@ -241,6 +247,7 @@
     el.querySelector("[data-q]").oninput = e => { S.q = e.target.value; desenha(); }; desenha();
     el.querySelector("[data-novo]").onclick = () => formMercItem();
     el.querySelector("[data-preco]").onclick = () => formMercPreco(L);
+    el.querySelector("[data-sams]").onclick = () => samsHoje(M);
     // "Ver no ranking" das ofertas de mercado leva a loja para a tela Comprar
     el.querySelectorAll("[data-rk]").forEach(b => b.onclick = () => { const q = ls("paineis_cart_q", { loja: "", valor: "", cat: "", quem: CFG.pessoas[0] }); q.loja = b.dataset.rk; gv("paineis_cart_q", q); P.irPara("comprar"); window.scrollTo(0, 0); });
     lembra(el);
@@ -388,11 +395,11 @@
   // O que aparece primeiro: até 5 cartões, do mais urgente para o menos
   function oportunidades(M, AV) {
     const xs = [];
-    M.itens.filter(i => i.benMes && i.prox).forEach(i => { const d = proxCiclo(i), n = dias(d); if (n !== null && n <= 7) xs.push({ p: n <= 2 ? 1 : 2, ic: "🎁", t: `${i.nome}: use antes de renovar`, s: i.benMes + (i.custo !== null ? ` · renova por ${P.brl(i.custo, 2)}` : ""), pill: n === 0 ? "renova hoje" : n === 1 ? "renova amanhã" : "renova em " + n + " dias", nivel: n <= 2 ? "bad" : "warn" }); });
+    M.itens.filter(i => i.benMes && i.prox).forEach(i => { const d = proxCiclo(i), n = dias(d); if (n !== null && n <= 7) xs.push({ p: n <= 2 ? 1 : 2, ic: "🎁", t: `${i.nome}: use antes de renovar`, s: i.benMes + (i.custo !== null ? ` · renova por ${P.brl(i.custo, 2)}` : ""), pill: n === 0 ? "renova hoje" : n === 1 ? "renova amanhã" : "renova em " + n + " dias", nivel: n <= 2 ? "bad" : "warn", ab: abrir(i.nome, i.link) }); });
     AV.filter(a => a.tipo === "pontos" && a.n <= 30).forEach(a => xs.push({ p: 1, ic: a.ic, t: a.t, s: a.s, pill: a.n + " dias", nivel: "bad" }));
     M.ofertasAtivas.filter(o => o.tipoV !== "assinatura" && !o.padrao && ehUsada(M, o)).forEach(o => {
       const n = o.ate ? dias(o.ate) : null, v = volta(M, o), nova = ehNova(o);
-      if (nova || (n !== null && n <= 1)) xs.push({ p: n !== null && n <= 1 ? 2 : 3, ic: nova ? "🆕" : "⏰", t: `${o.loja}: ${ganhoTxt(o)}${o.prog ? " (" + o.prog + ")" : ""}`, s: [v && pctTxt(v) + " de volta", o.cupom && "cupom " + o.cupom, !/^[\d\s,.%]*$/.test(o.cond) && o.cond].filter(Boolean).join(" · "), pill: n === 0 ? "acaba hoje" : n === 1 ? "acaba amanhã" : "nova", nivel: n !== null && n <= 1 ? "bad" : "good", rk: o.loja });
+      if (nova || (n !== null && n <= 1)) xs.push({ p: n !== null && n <= 1 ? 2 : 3, ic: nova ? "🆕" : "⏰", t: `${o.loja}: ${ganhoTxt(o)}${o.prog ? " (" + o.prog + ")" : ""}`, s: [v && pctTxt(v) + " de volta", o.cupom && "cupom " + o.cupom, !/^[\d\s,.%]*$/.test(o.cond) && o.cond].filter(Boolean).join(" · "), pill: n === 0 ? "acaba hoje" : n === 1 ? "acaba amanhã" : "nova", nivel: n !== null && n <= 1 ? "bad" : "good", rk: o.loja, ab: botoesOferta(o) });
     });
     const jaUsar = new Set(M.itens.filter(i => i.benMes && i.prox && dias(proxCiclo(i)) <= 7).map(i => i.nome + " renova"));
     AV.filter(a => a.tipo === "renova" && a.n !== null && a.n <= 7 && !jaUsar.has(a.t)).forEach(a => xs.push({ p: 3, ic: a.ic, t: a.t, s: a.s, pill: a.n <= 0 ? "hoje" : a.n + " dias", nivel: "warn" }));
@@ -403,7 +410,7 @@
     const ops = oportunidades(M, AV), top = ops.slice(0, 5);
     const doMes = M.itens.filter(i => i.benMes).map(i => ({ i, d: proxCiclo(i) })).sort((a, b) => (a.d ? dias(a.d) : 99) - (b.d ? dias(b.d) : 99));
     const cartao = o => `<div class="item"><div class="lin" style="justify-content:space-between;gap:8px"><span class="t">${o.ic} ${E(o.t)}</span><span class="pill ${o.nivel}">${E(o.pill)}</span></div>${o.s ? saiba(o.s, "m small") : ""}
-      ${o.faxina ? '<div class="filters"><button class="small primary" data-fx>🧹 Começar a faxina</button></div>' : o.rk ? `<div class="filters"><button class="small" data-rk="${E(o.rk)}">🛒 Ver no ranking</button></div>` : ""}</div>`;
+      ${o.faxina ? '<div class="filters"><button class="small primary" data-fx>🧹 Começar a faxina</button></div>' : (o.ab || o.rk) ? `<div class="filters">${o.ab || ""}${o.rk ? `<button class="small" data-rk="${E(o.rk)}">🛒 Ver no ranking</button>` : ""}</div>` : ""}</div>`;
     el.innerHTML = `<section class="card"><h2>Para você agora</h2>
       <p class="sub">O que vocês já têm e podem usar, o que chegou de novo e o que vence. ${ops.length > 5 ? "Mostrando as 5 mais importantes de " + ops.length + "." : ""}</p>
       ${top.length ? `<div class="list">${top.map(cartao).join("")}</div>` : '<p class="empty">Nada urgente agora. Escolha uma situação abaixo para ver o que vocês têm.</p>'}</section>
@@ -417,8 +424,18 @@
     ligaAgora(el);
     lembra(el);
   }
+  // Botões de uma oferta: abrir a loja, copiar o cupom, ver a regra no programa e, no Sam's, as promoções do dia nos itens de vocês
+  const ehSams = s => /sam'?s/.test(sem(s));
+  function botoesOferta(o) {
+    const loja = linkDe(o.loja), regra = o.link && o.link !== loja ? o.link : "";
+    return [abrir(o.loja), o.cupom ? `<button class="small" data-cp="${E(o.cupom)}">📋 Copiar cupom ${E(o.cupom)}</button>` : "",
+      regra ? `<a class="btn small" href="${E(regra)}" target="_blank" rel="noopener noreferrer">↗ Regra: ${E(o.prog || o.fonte || "site")}</a>` : "",
+      ehSams(o.loja) ? '<button class="small primary" data-sams>🏷️ Promoções de hoje nos seus itens</button>' : ""].join("");
+  }
   const ligaAgora = r => {
     r.querySelectorAll("[data-fx]").forEach(b => b.onclick = () => faxina(M_));
+    r.querySelectorAll("[data-sams]").forEach(b => b.onclick = () => samsHoje(M_));
+    r.querySelectorAll("[data-cp]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); b.textContent = "✅ Cupom copiado"; } catch (e) { b.textContent = "Cupom: " + b.dataset.cp; } });
     r.querySelectorAll("[data-rk]").forEach(b => b.onclick = () => { const q = ls("paineis_cart_q", { loja: "", valor: "", cat: "", quem: CFG.pessoas[0] }); q.loja = b.dataset.rk; gv("paineis_cart_q", q); const j = document.querySelector("dialog[open]"); if (j) j.close(); P.irPara("comprar"); window.scrollTo(0, 0); });
   };
   let M_ = null; // modelo atual, para os botões das janelas
@@ -428,10 +445,10 @@
     const quem = (ls("paineis_cart_q", {}) || {}).quem || CFG.pessoas[0];
     const R = ranking(M, { loja: "", valor: 100, cat: s[4], quem }), best = R[0], ca = best && best.partes.find(p => p.cam === "cartao");
     const d = P.janela(`${s[1]} ${s[2]}`, `
-      <h3 class="catv">⭐ O que vocês já têm</h3>${its.length ? `<div class="list">${its.map(i => `<div class="item"><b>${E(i.nome)}</b>${i.benMes || i.benef ? saiba(i.benMes || i.benef, "m small") : ""}${i.valor > 0 && i.ganho !== "—" ? `<div class="m small">${E(P.fmt(i.valor, 2).replace(",00", "") + " " + i.ganho)}${i.prog ? " " + E(i.prog) : ""}</div>` : ""}${temPend(i) ? `<div class="m small aviso">${E(i.pendencia)}</div>` : ""}</div>`).join("")}</div>` : '<p class="small muted">Nenhum benefício fixo marcado para esta situação.</p>'}
+      <h3 class="catv">⭐ O que vocês já têm</h3>${its.length ? `<div class="list">${its.map(i => `<div class="item"><div class="lin" style="justify-content:space-between;gap:8px"><b>${E(i.nome)}</b>${abrir(i.nome, i.link, "Abrir")}</div>${i.benMes || i.benef ? saiba(i.benMes || i.benef, "m small") : ""}${i.valor > 0 && i.ganho !== "—" ? `<div class="m small">${E(P.fmt(i.valor, 2).replace(",00", "") + " " + i.ganho)}${i.prog ? " " + E(i.prog) : ""}</div>` : ""}${temPend(i) ? `<div class="m small aviso">${E(i.pendencia)}</div>` : ""}</div>`).join("")}</div>` : '<p class="small muted">Nenhum benefício fixo marcado para esta situação.</p>'}
       <h3 class="catv">🏷️ Ofertas válidas agora</h3>${ofs.length ? `<div class="list">${ofs.map(o => linhaOferta(M, o)).join("")}</div>` : '<p class="small muted">Nenhuma oferta gravada agora.</p>'}
       <h3 class="catv">💳 Melhor cartão</h3>${ca ? `<p class="small"><b>${E(ca.nome)}</b> <span class="muted">${E(ca.det)}</span>${ca.rs ? " · em R$ 100 volta " + P.brl(ca.rs, 2) : ""}</p>` : '<p class="small muted">Nenhum cartão com ganho cadastrado.</p>'}
-      <div class="filters"><button class="primary small" data-ir>🛒 Calcular uma compra</button></div>`);
+      <div class="filters"><button class="primary small" data-ir>🛒 Calcular uma compra</button>${s[0] === "mercado" ? '<button class="small" data-sams>🏷️ Promoções do Sam\'s hoje</button>' : ""}</div>`);
     d.querySelector("[data-ir]").onclick = () => { const q = ls("paineis_cart_q", { loja: "", valor: "", cat: "", quem }); q.cat = s[4]; q.loja = ""; gv("paineis_cart_q", q); d.close(); P.irPara("comprar"); window.scrollTo(0, 0); };
     ligaAgora(d);
   }
@@ -452,6 +469,47 @@
       if (!grava(r === "cx" ? "Cancelado" : "Ativo", (r === "cx" ? "Faxina: cancelado " : "Faxina: manter ") + i.nome)) return;
       P.redesenha(); setTimeout(() => faxina(M_, pulados), 50); });
     return d;
+  }
+
+  /* ---------- Sam's hoje (v1.7): promoções do site nos itens da lista de mercado, somadas ao cupom ou portal de pontos ---------- */
+  // Lê o catálogo público do site do Sam's (sem login; só vai o nome genérico do produto, nada pessoal).
+  // Promoção = preço de hoje menor que o "de" (ListPrice). Guarda 3 horas neste aparelho para não repetir a consulta.
+  const SAMS_API = "https://www.samsclub.com.br/api/catalog_system/pub/products/search?_from=0&_to=9&ft=";
+  const PARA = new Set(["em", "de", "do", "da", "e", "tipo", "1", "folha", "dupla", "barra", "liquido", "torrado", "moido", "original", "tradicional"]);
+  const palavras = s => sem(s).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(w => w.length > 1 && !PARA.has(w));
+  async function samsBusca(it) {
+    const marca = palavras(it.marca)[0] || "", nome = palavras(it.nome)[0] || "", q = [nome, marca].filter(Boolean).join(" ");
+    if (!q) return { it, xs: [], erro: false };
+    try {
+      const r = await fetch(SAMS_API + encodeURIComponent(q), { headers: { Accept: "application/json" } }); if (!r.ok && r.status !== 206) throw new Error(r.status);
+      const js = await r.json();
+      const xs = (Array.isArray(js) ? js : []).map(p => { const of = (((p.items || [])[0] || {}).sellers || [])[0]; const c = (of && of.commertialOffer) || {};
+        return { nome: String(p.productName || ""), preco: +c.Price || 0, de: +c.ListPrice || 0, link: P.safeUrl(String(p.link || "")) }; })
+        .filter(p => p.preco > 0 && (!marca || sem(p.nome).includes(marca)) && sem(p.nome).includes(nome));
+      return { it, xs: xs.map(p => ({ ...p, off: p.de > p.preco ? 1 - p.preco / p.de : 0 })).sort((a, b) => b.off - a.off || a.preco - b.preco), erro: false };
+    } catch (e) { return { it, xs: [], erro: true }; }
+  }
+  async function samsHoje(M) {
+    const cupom = M.ofertasAtivas.filter(o => ehSams(o.loja) && o.tipoV !== "assinatura" && /cupom|portal|bandeira|cartao/.test(o.camada)).map(o => ({ o, v: volta(M, o) })).filter(x => x.v).sort((a, b) => b.v.p - a.v.p)[0];
+    const its = M.merc.linhas.filter(x => !x.fresco && x.dest !== "loja").map(x => x.i);
+    const d = P.janela("🏷️ Sam's hoje: promoções no que vocês compram", `
+      ${cupom ? `<div class="item"><b>Some com: ${E(cupom.o.prog || cupom.o.fonte)} ${E(ganhoTxt(cupom.o))}</b><div class="m small">≈ ${P.fmt(cupom.v.p, 1)}% de volta${cupom.o.cupom ? " com o cupom <b>" + E(cupom.o.cupom) + "</b>" : ""}${cupom.o.cond ? " · " + E(cupom.o.cond) : ""}</div><div class="filters">${botoesOferta(cupom.o).replace(/<button class="small primary" data-sams>.*?<\/button>/, "")}</div></div>` : `<p class="small muted">Nenhum cupom ou portal de pontos válido para o Sam's agora. ${abrir("Sam's", "", "Abrir Sam's Club")}</p>`}
+      <div data-res><p class="small muted">Consultando o site do Sam's para ${its.length} itens da lista…</p></div>
+      <p class="small muted">Preço do site, sem o seu login nem o CEP de casa: confira no app antes de pagar. ${M.merc.linhas.some(x => /teste/i.test(x.i.origem)) ? "A lista ainda é a de teste; com a lista real (cupom ou Nota Fiscal Paulista), aparecem os seus produtos de verdade." : ""}</p>`);
+    ligaAgora(d);
+    if (!its.length) { d.querySelector("[data-res]").innerHTML = '<p class="empty">Cadastre itens na tela Mercado.</p>'; return; }
+    let R = ls("cart_sams", null); const fresco = R && Date.now() - R.em < 3 * 36e5 && R.ids === its.map(i => i.id).join();
+    if (!fresco) { const rs = await Promise.all(its.map(samsBusca)); R = { em: Date.now(), ids: its.map(i => i.id).join(), rs: rs.map(r => ({ id: r.it.id, xs: r.xs.slice(0, 3), erro: r.erro })) }; if (!rs.every(r => r.erro)) gv("cart_sams", R); }
+    if (!d.isConnected) return;
+    const nm = id => (its.find(i => i.id === id) || { nome: id }).nome, cp = cupom ? cupom.v.p : 0;
+    const promo = R.rs.filter(r => r.xs.some(p => p.off >= 0.03)), semP = R.rs.filter(r => !r.erro && !r.xs.some(p => p.off >= 0.03)), err = R.rs.filter(r => r.erro);
+    d.querySelector("[data-res]").innerHTML = `
+      <h3 class="catv">🔥 Em promoção hoje (${promo.length})</h3>${promo.length ? `<div class="list">${promo.sort((a, b) => b.xs[0].off - a.xs[0].off).map(r => `<div class="item"><div class="lin" style="justify-content:space-between;gap:8px"><span class="t">${E(nm(r.id))}</span><span class="pill good">−${P.fmt(r.xs[0].off * 100, 0)}%${cp ? " + " + P.fmt(cp, 1) + "% pts" : ""}</span></div>
+        ${r.xs.filter(p => p.off >= 0.03).map(p => `<div class="m small"><b>${P.brl(p.preco, 2)}</b> <s class="muted">${P.brl(p.de, 2)}</s> · ${E(p.nome)}${p.link ? ` · <a href="${E(p.link)}" target="_blank" rel="noopener noreferrer">ver no Sam's</a>` : ""}</div>`).join("")}
+        ${cp ? `<div class="m small muted">Desconto + pontos ≈ ${P.fmt((1 - (1 - r.xs[0].off) * (1 - cp / 100)) * 100, 0)}% no total.</div>` : ""}</div>`).join("")}</div>` : '<p class="small muted">Nenhum item da lista em promoção agora.</p>'}
+      ${semP.length ? `<h3 class="catv">Sem promoção hoje</h3><p class="small muted">${E(semP.map(r => nm(r.id) + (r.xs[0] ? " (" + P.brl(r.xs[0].preco, 2) + ")" : " (não achado)")).join(" · "))}</p>` : ""}
+      ${err.length ? `<p class="small aviso">Não consegui consultar ${err.length} itens agora (site fora ou sem internet).</p>` : ""}
+      <p class="small muted">Consultado ${quando({ d: new Date(R.em), h: true })}.</p>`;
   }
 
   /* ---------- Avisos ---------- */
@@ -557,7 +615,7 @@
         ${ehNova(o) ? '<span class="pill good">nova</span>' : ""}${lojaUsada(M, o.loja) ? ' <span class="pill">vocês usam</span>' : ""}${n !== null ? ` <span class="pill ${n <= 1 ? "bad" : n <= 7 ? "warn" : "good"}">${n === 0 ? "acaba hoje" : n === 1 ? "acaba amanhã" : "até " + P.dmy(o.ate).slice(0, 5)}</span>` : ""}</div>
       ${saiba([o.min && "Mínimo " + P.brl(o.min, 2), o.teto && "teto " + P.brl(o.teto, 2), o.exige && "exige " + o.exige, o.quem && !/casal/i.test(o.quem) && "para " + o.quem, o.cond].filter(Boolean).join(" · "), "m small muted")}
       <div class="m small muted">${selo(o.selo)} ${o.visto ? "vista em " + quando(o.visto) : ""} · ${o.link ? `<a href="${E(o.link)}" target="_blank" rel="noopener noreferrer">${E(o.fonte || "fonte")}</a>` : E(o.fonte)}
-        ${o.loja && !/^(todas|qualquer)/.test(sem(o.loja)) ? ` · <button class="small" data-rk="${E(o.loja)}">🛒 Ver no ranking</button>` : ""}</div></div>`;
+        ${o.loja && !/^(todas|qualquer)/.test(sem(o.loja)) ? ` · <button class="small" data-rk="${E(o.loja)}">🛒 Ver no ranking</button> ${abrir(o.loja)}` : ""}</div></div>`;
   }
   function telaOfertas(el, M) {
     const S = { q: sessionStorage.getItem("cart_of_q") || "", tv: sessionStorage.getItem("cart_of_tv") || "" };
@@ -791,6 +849,6 @@
   }
 
   // Exposto para testes (sem dados pessoais)
-  P._carteira = { model, ranking, milheiro, avisos, tabela, mercado };
+  P._carteira = { model, ranking, milheiro, avisos, tabela, mercado, samsBusca };
   P.start({ id: "beneficios", title: "Carteira de Benefícios", home: "/paineis/", load, render });
 })();
