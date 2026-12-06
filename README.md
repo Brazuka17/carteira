@@ -19,9 +19,18 @@ App pessoal (PWA) que junta cartões, programas de pontos, clubes, assinaturas, 
 - O botão "Buscar ofertas agora" abre o Telegram com o pedido pronto ("ofertas: buscar agora"); o Claude no computador de casa roda a rotina e grava nas abas. O app não guarda chave do bot.
 - A mesma rotina roda sozinha todo dia às 12h. Só leitura nos sites, sem ativar ofertas nem fazer login.
 
+## Mercado: internet × loja (v1.4)
+- Tela Mercado. O padronizado (limpeza, higiene, papel, enlatados, longa vida) vai para a loja online com o menor preço por unidade. Se a internet sair até 3% mais cara, ainda vai para a internet, porque chega em casa. Fruta, carne, pão e frios ficam sempre na loja física.
+- Lê `Mercado_Lista` e `Mercado_Precos`. Itens e preços lançados no app vão para a caixa com os tipos `mercado_item` e `mercado_preco`.
+- O que vocês compram entra de 4 jeitos:
+  - lista digitada;
+  - foto do cupom pelo Telegram;
+  - Nota Fiscal Paulista (o Rafa entra no site e o Claude só lê);
+  - print do app Meu Assaí.
+
 ## Estrutura
 - `beneficios/` — página e manifesto (instala com ícone próprio).
-- `modules/beneficios.js` — telas Comprar, Ofertas, Carteira, Avisos e Economia, e o motor do ranking.
+- `modules/beneficios.js` — telas Comprar, Ofertas, Mercado, Carteira, Avisos e Economia, e o motor do ranking.
 - `core.js`, `tema.js`, `extras.js`, `app.css`, `icones.js` — cópia dos Painéis v81, com dois ajustes: link do ícone do topo (`mod.home`)
   e endereços da busca e do Hoje (`P.rota`). Ao atualizar os Painéis, conferir se vale trazer a mudança para cá.
 - `config.js` — Client ID OAuth (público), IDs das planilhas, pessoas e link do Telegram.
@@ -33,4 +42,6 @@ App pessoal (PWA) que junta cartões, programas de pontos, clubes, assinaturas, 
 - **Carteira_Buscas:** ID · Início · Fim · Gatilho · Situação · Fontes lidas · Fontes com erro · Ofertas novas · Já conhecidas · Destaques · Observação
 - **Carteira_Economia:** Data · Quem · Item · Loja · Valor da compra (R$) · Economia (R$) · Pontos · Programa · Origem · Selo · Observação
 - **Carteira_Lojas:** Loja · Categoria · Compras em 12 meses · Gasto em 12 meses (R$) · Apelidos
+- **Mercado_Lista:** ID · Item · Categoria · Marca · Tamanho · Unidade · Onde (vazio = pelo preço, Internet ou Loja) · Frequência (dias) · Última compra · Origem · Observação
+- **Mercado_Precos:** Data · Item ID · Loja · Produto · Embalagem · Qtd unidades · Preço (R$) · Preço por unidade · Unidade · Fonte · Selo · Link · Busca
 - Ganho: `pts/R$`, `% cashback`, `% desconto`, `R$ desconto` ou `—`. Camada: `cupom`, `clube`, `bandeira`, `portal`, `cartao`, `beneficio`, `programa`.
