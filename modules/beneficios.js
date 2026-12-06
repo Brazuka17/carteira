@@ -284,7 +284,9 @@
       custo: P.num(pega(o, "custo_r", "custo")), per: sem(pega(o, "periodicidade")) || "", prox: P.date(pega(o, "proxima_cobranca", "proxima_renovacao")), pago: String(pega(o, "pago_com")),
       lojas: lista(pega(o, "lojas")), cats: lista(pega(o, "categorias")), ganho: String(pega(o, "ganho") || "—"), valor: P.num(pega(o, "valor_do_ganho")),
       prog: String(pega(o, "programa_dos_pontos", "programa")), benef: String(pega(o, "beneficios", "regra")), sit: String(pega(o, "situacao") || "Ativo"),
-      vencPts: P.date(pega(o, "pontos_vencem_em")), meta: String(pega(o, "meta")), fonte: String(pega(o, "fonte")), conf: pega(o, "conferido_em"), link: P.safeUrl(pega(o, "link")), origem, custoDe: ""
+      vencPts: P.date(pega(o, "pontos_vencem_em")), meta: String(pega(o, "meta")), fonte: String(pega(o, "fonte")), conf: pega(o, "conferido_em"), link: P.safeUrl(pega(o, "link")), origem, custoDe: "",
+      // v1.6: o que o item dá todo mês, em que situações vale, e o que falta conferir ("—" = nada)
+      benMes: String(pega(o, "beneficio_do_mes")), sits: lista(pega(o, "situacoes")).map(sem), pendencia: String(pega(o, "pendencia")).trim()
     };
   }
   function oferta(o, origem) {
@@ -362,6 +364,96 @@
     const vis = new Set(); return out.filter(o => { const k = o.custo.toFixed(2) + o.partes.filter(p => p.rs).map(p => p.cam + p.nome).join(); if (vis.has(k)) return false; vis.add(k); return true; });
   }
 
+  /* ---------- Para você agora (v1.6): situações, benefícios do mês e faxina ---------- */
+  // Situações do dia a dia: um toque mostra tudo o que vocês têm para aquele momento.
+  // Coluna "Situações" de Carteira_Itens; sem ela, o app deduz pelas lojas e categorias.
+  const SITS = [["comida", "🍔", "Pedir comida", /restaurante|delivery|ifood|uber eats|comida/, "Restaurante e delivery"],
+    ["mercado", "🛒", "Mercado", /mercado|supermerc|sam'?s|assa[íi]|atacad/, "Mercado"],
+    ["online", "📦", "Compra online", /amazon|mercado livre|shop|eletr[ôo]n|online|magalu|shopee/, ""],
+    ["lazer", "🎬", "Cinema e lazer", /cinema|lazer|cinemark|teatro|show|ingresso/, "Cinema e lazer"],
+    ["carro", "⛽", "Carro", /combust|posto|shell|ipiranga|ped[áa]gio|estacion/, "Combustível"],
+    ["transporte", "🚗", "Uber e transporte", /uber|transporte|\b99\b/, "Transporte e Uber"],
+    ["viagem", "✈️", "Viagem", /viage|hotel|a[ée]re|passage|aluguel de carro|movida|localiza|booking/, "Viagem"],
+    ["streaming", "📺", "Streaming", /streaming|netflix|disney|prime video|hbo/, "Streaming e assinaturas"]];
+  // Próxima renovação: se a data gravada já passou, anda de mês em mês (ou de ano em ano) até hoje
+  function proxCiclo(i) {
+    if (!i.prox) return null; const d = new Date(i.prox), t0 = hoje0(), anual = /anual|ano/.test(i.per);
+    for (let k = 0; d < t0 && k < 60; k++) anual ? d.setFullYear(d.getFullYear() + 1) : d.setMonth(d.getMonth() + 1);
+    return d;
+  }
+  const temPend = i => !i.pend && !i.apagando && i.pendencia && i.pendencia !== "—";
+  const naSit = (s, i) => i.camada !== "programa" && !i.apagando && (i.sits.length ? i.sits.includes(s[0]) : s[3].test(sem(i.lojas.concat(i.cats).join(" ") + " " + i.nome)));
+  const ofNaSit = (s, o) => o.tipoV !== "assinatura" && s[3].test(sem(o.cat + " " + o.loja));
+  const ehUsada = (M, o) => lojaUsada(M, o.loja);
+  // O que aparece primeiro: até 5 cartões, do mais urgente para o menos
+  function oportunidades(M, AV) {
+    const xs = [];
+    M.itens.filter(i => i.benMes && i.prox).forEach(i => { const d = proxCiclo(i), n = dias(d); if (n !== null && n <= 7) xs.push({ p: n <= 2 ? 1 : 2, ic: "🎁", t: `${i.nome}: use antes de renovar`, s: i.benMes + (i.custo !== null ? ` · renova por ${P.brl(i.custo, 2)}` : ""), pill: n === 0 ? "renova hoje" : n === 1 ? "renova amanhã" : "renova em " + n + " dias", nivel: n <= 2 ? "bad" : "warn" }); });
+    AV.filter(a => a.tipo === "pontos" && a.n <= 30).forEach(a => xs.push({ p: 1, ic: a.ic, t: a.t, s: a.s, pill: a.n + " dias", nivel: "bad" }));
+    M.ofertasAtivas.filter(o => o.tipoV !== "assinatura" && !o.padrao && ehUsada(M, o)).forEach(o => {
+      const n = o.ate ? dias(o.ate) : null, v = volta(M, o), nova = ehNova(o);
+      if (nova || (n !== null && n <= 1)) xs.push({ p: n !== null && n <= 1 ? 2 : 3, ic: nova ? "🆕" : "⏰", t: `${o.loja}: ${ganhoTxt(o)}${o.prog ? " (" + o.prog + ")" : ""}`, s: [v && pctTxt(v) + " de volta", o.cupom && "cupom " + o.cupom, !/^[\d\s,.%]*$/.test(o.cond) && o.cond].filter(Boolean).join(" · "), pill: n === 0 ? "acaba hoje" : n === 1 ? "acaba amanhã" : "nova", nivel: n !== null && n <= 1 ? "bad" : "good", rk: o.loja });
+    });
+    const jaUsar = new Set(M.itens.filter(i => i.benMes && i.prox && dias(proxCiclo(i)) <= 7).map(i => i.nome + " renova"));
+    AV.filter(a => a.tipo === "renova" && a.n !== null && a.n <= 7 && !jaUsar.has(a.t)).forEach(a => xs.push({ p: 3, ic: a.ic, t: a.t, s: a.s, pill: a.n <= 0 ? "hoje" : a.n + " dias", nivel: "warn" }));
+    const nF = M.itens.filter(temPend).length; if (nF) xs.push({ p: 4, ic: "🧹", t: `${nF} itens da carteira para conferir`, s: "Cancelar o que sobra e corrigir valores: um por vez, com um toque.", pill: "faxina", nivel: "warn", faxina: true });
+    return xs.sort((a, b) => a.p - b.p);
+  }
+  function telaAgora(el, M, AV) {
+    const ops = oportunidades(M, AV), top = ops.slice(0, 5);
+    const doMes = M.itens.filter(i => i.benMes).map(i => ({ i, d: proxCiclo(i) })).sort((a, b) => (a.d ? dias(a.d) : 99) - (b.d ? dias(b.d) : 99));
+    const cartao = o => `<div class="item"><div class="lin" style="justify-content:space-between;gap:8px"><span class="t">${o.ic} ${E(o.t)}</span><span class="pill ${o.nivel}">${E(o.pill)}</span></div>${o.s ? saiba(o.s, "m small") : ""}
+      ${o.faxina ? '<div class="filters"><button class="small primary" data-fx>🧹 Começar a faxina</button></div>' : o.rk ? `<div class="filters"><button class="small" data-rk="${E(o.rk)}">🛒 Ver no ranking</button></div>` : ""}</div>`;
+    el.innerHTML = `<section class="card"><h2>Para você agora</h2>
+      <p class="sub">O que vocês já têm e podem usar, o que chegou de novo e o que vence. ${ops.length > 5 ? "Mostrando as 5 mais importantes de " + ops.length + "." : ""}</p>
+      ${top.length ? `<div class="list">${top.map(cartao).join("")}</div>` : '<p class="empty">Nada urgente agora. Escolha uma situação abaixo para ver o que vocês têm.</p>'}</section>
+      <section class="card"><h2>O que vou fazer?</h2><p class="sub">Um toque mostra os benefícios, as ofertas e o melhor cartão para o momento.</p>
+      <div class="sits" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">${SITS.map(s => { const n = M.itens.filter(i => naSit(s, i)).length + M.ofertasAtivas.filter(o => ofNaSit(s, o)).length; return `<button type="button" data-sit="${s[0]}" style="margin:0;display:flex;align-items:center;gap:8px;text-align:left;padding:10px;min-height:56px"><span aria-hidden="true" style="font-size:22px">${s[1]}</span><span style="display:flex;flex-direction:column;min-width:0"><b>${E(s[2])}</b><small class="muted">${n ? n + (n === 1 ? " vantagem" : " vantagens") : "ver cartão"}</small></span></button>`; }).join("")}</div></section>
+      ${sec("ag:mes", "🎁", `Benefícios que vocês já pagam (${doMes.length})`, "renovam todo mês ou valem sempre: não deixe esquecido",
+        doMes.length ? `<div class="list">${doMes.map(({ i, d }) => { const n = d ? dias(d) : null; return `<div class="item"><div class="lin" style="justify-content:space-between;gap:8px"><span class="t">${E(i.nome)}${pend(i)}</span>${n !== null ? `<span class="pill ${n <= 2 ? "bad" : n <= 7 ? "warn" : ""}">${n === 0 ? "renova hoje" : n === 1 ? "renova amanhã" : "renova " + P.dmy(d).slice(0, 5)}</span>` : ""}</div><div class="m">${E(i.benMes)}</div>${i.custo !== null ? `<div class="m small muted">${P.brl(i.custo, 2)}${i.per ? " " + E(i.per) : ""}</div>` : ""}</div>`; }).join("")}</div>
+        <p class="small muted">Vem da coluna "Benefício do mês" da aba Carteira_Itens. Quando a renovação chega perto, vira aviso aqui, na tela Avisos e no resumo do Telegram.</p>` : '<p class="empty">Preencha a coluna "Benefício do mês" na Carteira_Itens.</p>', true)}
+      ${ops.length > 5 ? sec("ag:mais", "📋", `Todas as oportunidades (${ops.length})`, "a lista completa", `<div class="list">${ops.slice(5).map(cartao).join("")}</div>`) : ""}`;
+    el.querySelectorAll("[data-sit]").forEach(b => b.onclick = () => situacao(M, SITS.find(s => s[0] === b.dataset.sit)));
+    ligaAgora(el);
+    lembra(el);
+  }
+  const ligaAgora = r => {
+    r.querySelectorAll("[data-fx]").forEach(b => b.onclick = () => faxina(M_));
+    r.querySelectorAll("[data-rk]").forEach(b => b.onclick = () => { const q = ls("paineis_cart_q", { loja: "", valor: "", cat: "", quem: CFG.pessoas[0] }); q.loja = b.dataset.rk; gv("paineis_cart_q", q); const j = document.querySelector("dialog[open]"); if (j) j.close(); P.irPara("comprar"); window.scrollTo(0, 0); });
+  };
+  let M_ = null; // modelo atual, para os botões das janelas
+  function situacao(M, s) {
+    const its = M.itens.filter(i => naSit(s, i));
+    const ofs = M.ofertasAtivas.filter(o => ofNaSit(s, o)).map(o => ({ o, p: (volta(M, o) || { p: -1 }).p, u: ehUsada(M, o) })).sort((a, b) => (b.u - a.u) || (b.p - a.p)).slice(0, 8).map(x => x.o);
+    const quem = (ls("paineis_cart_q", {}) || {}).quem || CFG.pessoas[0];
+    const R = ranking(M, { loja: "", valor: 100, cat: s[4], quem }), best = R[0], ca = best && best.partes.find(p => p.cam === "cartao");
+    const d = P.janela(`${s[1]} ${s[2]}`, `
+      <h3 class="catv">⭐ O que vocês já têm</h3>${its.length ? `<div class="list">${its.map(i => `<div class="item"><b>${E(i.nome)}</b>${i.benMes || i.benef ? saiba(i.benMes || i.benef, "m small") : ""}${i.valor > 0 && i.ganho !== "—" ? `<div class="m small">${E(P.fmt(i.valor, 2).replace(",00", "") + " " + i.ganho)}${i.prog ? " " + E(i.prog) : ""}</div>` : ""}${temPend(i) ? `<div class="m small aviso">${E(i.pendencia)}</div>` : ""}</div>`).join("")}</div>` : '<p class="small muted">Nenhum benefício fixo marcado para esta situação.</p>'}
+      <h3 class="catv">🏷️ Ofertas válidas agora</h3>${ofs.length ? `<div class="list">${ofs.map(o => linhaOferta(M, o)).join("")}</div>` : '<p class="small muted">Nenhuma oferta gravada agora.</p>'}
+      <h3 class="catv">💳 Melhor cartão</h3>${ca ? `<p class="small"><b>${E(ca.nome)}</b> <span class="muted">${E(ca.det)}</span>${ca.rs ? " · em R$ 100 volta " + P.brl(ca.rs, 2) : ""}</p>` : '<p class="small muted">Nenhum cartão com ganho cadastrado.</p>'}
+      <div class="filters"><button class="primary small" data-ir>🛒 Calcular uma compra</button></div>`);
+    d.querySelector("[data-ir]").onclick = () => { const q = ls("paineis_cart_q", { loja: "", valor: "", cat: "", quem }); q.cat = s[4]; q.loja = ""; gv("paineis_cart_q", q); d.close(); P.irPara("comprar"); window.scrollTo(0, 0); };
+    ligaAgora(d);
+  }
+  // Faxina: um item por vez, com a pendência anotada; a resposta vai para a caixa e a rotina leva para a planilha
+  const ddDe = i => ({ id: i.id, nome: i.nome, tipo: i.tipo, camada: i.camada, titular: i.titular, bandeira: i.bandeira, final_do_cartao: i.final, custo_r: i.custo ?? "", periodicidade: i.per, proxima_cobranca: i.prox ? ymd(i.prox) : "", pago_com: i.pago, ganho: i.ganho, valor_do_ganho: i.valor ?? "", programa_dos_pontos: i.prog, lojas: i.lojas.join("; "), categorias: i.cats.join("; "), beneficios: i.benef, pontos_vencem_em: i.vencPts ? ymd(i.vencPts) : "", meta: i.meta, situacao: i.sit, link: i.link, beneficio_do_mes: i.benMes, situacoes: i.sits.join("; "), pendencia: i.pendencia, fonte: "Faxina no app", conferido_em: ymd(new Date()) });
+  function faxina(M, pulados = []) {
+    const xs = M.itens.filter(i => temPend(i) && !pulados.includes(i.id)), i = xs[0];
+    const tot = M.itens.filter(temPend).length;
+    if (!i) { const d = P.janela("🧹 Faxina da carteira", `<p>${tot ? "Você pulou os que faltam. Eles voltam na próxima vez." : "Tudo conferido. 🎉"}</p><p class="small muted">As respostas aparecem na hora e a rotina leva para a planilha (com cópia antes).</p>`); return d; }
+    const d = P.janela(`🧹 Faxina (${tot} para conferir)`, `<div class="item"><b>${E(i.nome)}</b><div class="m small muted">${E([i.tipo, i.titular, i.custo !== null ? P.brl(i.custo, 2) + (i.per ? " " + i.per : "") : "sem valor", i.pago && "pago com " + i.pago].filter(Boolean).join(" · "))}</div>
+      <div class="m aviso">${E(i.pendencia)}</div>${i.benef ? saiba(i.benef, "m small muted") : ""}</div>
+      <div class="escolhas"><button data-r="ok"><span aria-hidden="true">✅</span>Está certo, manter</button><button data-r="ed"><span aria-hidden="true">✏️</span>Corrigir valor ou dados</button><button data-r="cx"><span aria-hidden="true">❌</span>Já cancelei / não uso mais</button><button data-r="pula"><span aria-hidden="true">⏭️</span>Não sei agora, pular</button></div>
+      <p class="small muted">Cancelar a assinatura de verdade é com você, no site ou app de cada uma. Aqui só registra.</p>`);
+    const grava = (sit, desc) => C.add("carteira_item", { data: ymd(new Date()), quem: i.titular, cartao: i.nome, desc, valor: i.custo, extra: { k: i.id, d: { ...ddDe(i), situacao: sit, pendencia: "—" } } });
+    d.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const r = b.dataset.r; d.close();
+      if (r === "ed") { formItem(i); return; }
+      if (r === "pula") { faxina(M, pulados.concat(i.id)); return; }
+      if (!grava(r === "cx" ? "Cancelado" : "Ativo", (r === "cx" ? "Faxina: cancelado " : "Faxina: manter ") + i.nome)) return;
+      P.redesenha(); setTimeout(() => faxina(M_, pulados), 50); });
+    return d;
+  }
+
   /* ---------- Avisos ---------- */
   function avisos(M) {
     const xs = [], t0 = hoje0();
@@ -369,6 +461,8 @@
       if (i.prox) { const n = dias(i.prox); if (n !== null && n >= -3 && n <= 30) xs.push({ ic: "🔁", t: i.nome + " renova", s: [i.custo !== null ? P.brl(i.custo, 2) + (i.per ? " · " + i.per : "") : "valor não informado", i.pago].filter(Boolean).join(" · "), d: ymd(i.prox), n, tab: "carteira", nivel: n <= 7 ? "bad" : "warn", tipo: "renova" }); }
       if (i.vencPts) { const n = dias(i.vencPts); if (n !== null && n >= 0 && n <= 90) xs.push({ ic: "⏳", t: "Pontos vencendo: " + i.nome, s: i.prog || "", d: ymd(i.vencPts), n, tab: "carteira", nivel: n <= 30 ? "bad" : "warn", tipo: "pontos" }); }
       if (i.meta) xs.push({ ic: "🎯", t: "Meta: " + i.nome, s: i.meta, tab: "carteira", nivel: "warn", fica: true, tipo: "meta" });
+      // Benefício do mês que se perde se não for usado antes da renovação (cupons, créditos)
+      if (i.benMes && i.prox) { const n = dias(proxCiclo(i)); if (n !== null && n >= 0 && n <= 7) xs.push({ ic: "🎁", t: i.nome + ": use antes de renovar", s: i.benMes, d: ymd(proxCiclo(i)), n, tab: "agora", nivel: n <= 2 ? "bad" : "warn", tipo: "usar" }); }
     });
     // Benefício parado: clube ou assinatura paga sem uso registrado em 45 dias
     const lim = new Date(+t0 - 45 * 864e5);
@@ -563,7 +657,7 @@
     el.innerHTML = `<section class="card"><h2>Minha carteira</h2>
       <div class="tiles"><div class="tile"><div class="k">Itens ativos</div><div class="v">${M.itens.length}</div></div><div class="tile"><div class="k">Custo por mês</div><div class="v">${P.brl(tot, 0)}</div><div class="d">${semCusto ? semCusto + " sem valor informado (fora da soma)" : "todos com valor"}</div></div><div class="tile"><div class="k">Custo por ano</div><div class="v">${P.brl(tot * 12, 0)}</div></div></div>
       ${M.faltam.includes("Carteira_Itens") ? '<p class="aviso small">A aba Carteira_Itens ainda não existe: aparecem só os clubes e cartões de Anuidades_Clubes. A lista inicial está esperando a sua aprovação.</p>' : ""}
-      <div class="filters"><button class="primary small" data-novo>➕ Adicionar</button><input type="search" data-q placeholder="Buscar" aria-label="Buscar na carteira" style="flex:1 1 140px">
+      <div class="filters"><button class="primary small" data-novo>➕ Adicionar</button>${M.itens.some(temPend) ? `<button class="small" data-fx>🧹 Faxina (${M.itens.filter(temPend).length})</button>` : ""}<input type="search" data-q placeholder="Buscar" aria-label="Buscar na carteira" style="flex:1 1 140px">
       <div role="group" aria-label="De quem" class="filters">${["", ...CFG.pessoas].map(p => `<button class="chip" data-p="${E(p)}" aria-pressed="${S.quem === p}">${p ? E(p) : "Todos"}</button>`).join("")}</div></div>
       <div data-l></div></section>
       ${M.cancelados.length ? `<section class="card"><h2>Cancelados</h2><p class="small muted">${M.cancelados.map(i => E(i.nome)).join(", ")}</p></section>` : ""}`;
@@ -585,6 +679,7 @@
     el.querySelector("[data-q]").oninput = e => { S.q = e.target.value; draw(); };
     el.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { S.quem = b.dataset.p; sessionStorage.setItem("cart_quem", S.quem); el.querySelectorAll("[data-p]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(); });
     el.querySelector("[data-novo]").onclick = () => formItem(null);
+    const fx = el.querySelector("[data-fx]"); if (fx) fx.onclick = () => faxina(M);
     draw();
   }
   function formItem(i) {
@@ -608,6 +703,9 @@
       <label class="tudo">Benefícios e regras<textarea name="beneficios" maxlength="600" rows="3">${E(v.benef || "")}</textarea></label>
       ${inp("vencPts", "Pontos vencem em", v.vencPts ? ymd(v.vencPts) : "", { type: "date" })}${inp("meta", "Meta (texto)", v.meta, { ph: "Ex.: R$ 30 mil em 3 faturas" })}
       ${sel("situacao", "Situação", ["Ativo", "A confirmar", "Pausado", "Cancelado"], v.sit)}${inp("link", "Site", v.link, { max: 300, ph: "https://..." })}
+      <label class="tudo">Benefício do mês (o que dá todo mês ou sempre)<input name="benMes" maxlength="300" placeholder="Ex.: 5 cupons por mês; frete grátis" value="${E(v.benMes || "")}"></label>
+      <fieldset class="tudo filters" style="border:0;padding:0;margin:0"><legend class="small">Situações em que vale</legend>${SITS.map(s => `<label class="chip"><input type="checkbox" name="sit_${s[0]}" ${(v.sits || []).includes(s[0]) ? "checked" : ""}> ${s[1]} ${E(s[2])}</label>`).join("")}</fieldset>
+      ${inp("pendencia", "O que falta conferir (vazio = nada)", v.pendencia && v.pendencia !== "—" ? v.pendencia : "", { cls: "tudo", max: 200 })}
       <p class="tudo small muted" data-m role="status"></p>
       <button class="primary tudo">Salvar</button>${i ? '<button type="button" class="tudo" data-apaga>Apagar da carteira</button>' : ""}</form>
       <p class="small muted">Nunca escreva senha, número inteiro do cartão ou código de segurança. A mudança aparece na hora e a rotina leva para a aba Carteira_Itens (com cópia antes).</p>`);
@@ -617,14 +715,14 @@
       if (o.final && !/^\d{4}$/.test(o.final)) { m.textContent = "No final do cartão vão só os 4 últimos dígitos."; return; }
       if (/\d{6,}/.test(o.beneficios + o.meta + o.pago)) { m.textContent = "Parece haver um número longo (cartão ou documento). Tire antes de salvar."; return; }
       const k = i ? i.id : "it_" + C.novoId().slice(1, 12);
-      const dd = { id: k, nome: o.nome.trim(), tipo: o.tipo, camada: o.camada, titular: o.titular, bandeira: o.bandeira.trim(), final_do_cartao: o.final, custo_r: P.din(o.custo) ?? "", periodicidade: o.periodicidade, proxima_cobranca: o.proxima, pago_com: o.pago.trim(), ganho: o.ganho, valor_do_ganho: P.din(o.valor) ?? "", programa_dos_pontos: o.programa.trim(), lojas: o.lojas.trim(), categorias: o.categorias.trim(), beneficios: o.beneficios.trim(), pontos_vencem_em: o.vencPts, meta: o.meta.trim(), situacao: o.situacao, link: P.safeUrl(o.link), fonte: "Registrado no app", conferido_em: ymd(new Date()) };
+      const dd = { id: k, nome: o.nome.trim(), tipo: o.tipo, camada: o.camada, titular: o.titular, bandeira: o.bandeira.trim(), final_do_cartao: o.final, custo_r: P.din(o.custo) ?? "", periodicidade: o.periodicidade, proxima_cobranca: o.proxima, pago_com: o.pago.trim(), ganho: o.ganho, valor_do_ganho: P.din(o.valor) ?? "", programa_dos_pontos: o.programa.trim(), lojas: o.lojas.trim(), categorias: o.categorias.trim(), beneficios: o.beneficios.trim(), pontos_vencem_em: o.vencPts, meta: o.meta.trim(), situacao: o.situacao, link: P.safeUrl(o.link), beneficio_do_mes: (o.benMes || "").trim(), situacoes: SITS.filter(s => o["sit_" + s[0]]).map(s => s[0]).join("; "), pendencia: (o.pendencia || "").trim() || "—", fonte: "Registrado no app", conferido_em: ymd(new Date()) };
       if (!C.add("carteira_item", { data: ymd(new Date()), quem: o.titular, cartao: dd.nome, desc: (i ? "Alterar " : "Novo: ") + dd.nome, valor: dd.custo_r === "" ? null : dd.custo_r, extra: { k, d: dd } })) return;
       d.close(); P.redesenha(); };
     const ap = d.querySelector("[data-apaga]"); if (ap) ap.onclick = () => { if (!confirm("Apagar " + i.nome + " da carteira? A rotina marca como apagado na planilha, com cópia antes; dá para desfazer.")) return; C.add("carteira_item", { data: ymd(new Date()), cartao: i.nome, desc: "Apagar " + i.nome, extra: { k: i.id, apagado: true, d: { nome: i.nome } } }); d.close(); P.redesenha(); };
   }
 
   function telaAvisos(el, M, AV) {
-    const grupos = [["renova", "🔁 Renovações e cobranças"], ["pontos", "⏳ Pontos vencendo"], ["meta", "🎯 Metas"], ["oferta", "🔥 Ofertas boas em lojas que vocês usam"], ["parado", "💤 Benefício parado"]];
+    const grupos = [["usar", "🎁 Use antes de renovar"], ["renova", "🔁 Renovações e cobranças"], ["pontos", "⏳ Pontos vencendo"], ["meta", "🎯 Metas"], ["oferta", "🔥 Ofertas boas em lojas que vocês usam"], ["parado", "💤 Benefício parado"]];
     el.innerHTML = `<section class="card"><h2>Avisos</h2><p class="sub">Também chegam pelo Telegram, por e-mail e na tela Hoje dos outros apps, quando a rotina diária estiver ligada.</p>
       ${grupos.map(([k, t]) => { const xs = AV.filter(a => a.tipo === k), [ic, ...tt] = t.split(" "); return sec("av:" + k, ic, `${E(tt.join(" "))} (${xs.length})`, xs.length ? (xs.some(a => a.nivel === "bad") ? '<span class="pill bad">urgente</span>' : E(xs.slice(0, 2).map(a => a.t).join(" · "))) : "nada agora",
         xs.length ? xs.map(a => `<div class="itv"><div class="lin" style="justify-content:space-between"><b>${E(a.t)}</b>${a.n !== null && a.n !== undefined ? `<span class="pill ${a.nivel}">${a.n < 0 ? "venceu" : a.n === 0 ? "hoje" : a.n === 1 ? "amanhã" : a.n + " dias"}</span>` : ""}</div>${a.s ? saiba(a.s, "small muted") : ""}</div>`).join("") : '<p class="small muted">Nada agora.</p>', xs.some(a => a.nivel === "bad")); }).join("")}
@@ -671,7 +769,7 @@
   };
 
   function render(raw, root) {
-    const M = model(raw), AV = avisos(M);
+    const M = model(raw), AV = avisos(M); M_ = M;
     // Avisos para a tela Hoje dos outros apps e para a busca
     gv("paineis_hoje_beneficios", { em: Date.now(), xs: AV.map(a => ({ t: a.t, s: a.s, d: a.d || "", ic: a.ic, tab: a.tab, nivel: a.nivel, fica: a.fica })) });
     P.indice("beneficios", M.itens.map(i => ({ t: i.nome, s: [i.tipo, i.titular, i.prog].filter(Boolean).join(" · "), tab: "carteira" })).concat(M.ofertasAtivas.map(o => ({ t: (o.prog || o.fonte) + " " + o.loja, s: P.fmt(o.valor, 2) + " " + o.ganho, tab: "ofertas" }))));
@@ -679,7 +777,8 @@
     P.modoUso = { at: usoAt, usa: m => { gv("cart_modo", m); P.redesenha(); window.scrollTo(0, 0); } };
     document.documentElement.dataset.uso = uso;
     const T = {
-      comprar: { id: "comprar", label: "Comprar", ic: "🛒", ini: true, render: el => telaComprar(el, M) },
+      agora: { id: "agora", label: "Para você", ic: "✨", ini: true, render: el => telaAgora(el, M, AV) },
+      comprar: { id: "comprar", label: "Comprar", ic: "🛒", render: el => telaComprar(el, M) },
       ofertas: { id: "ofertas", label: "Ofertas", ic: "🏷️", render: el => telaOfertas(el, M) },
       carteira: { id: "carteira", label: "Carteira", ic: "💳", render: el => telaCarteira(el, M) },
       avisos: { id: "avisos", label: "Avisos" + (nAv ? " (" + nAv + ")" : ""), curto: "Avisos", ic: "🔔", render: el => telaAvisos(el, M, AV) },
@@ -687,7 +786,7 @@
       mercado: { id: "mercado", label: "Mercado", ic: "🧺", render: el => telaMercado(el, M) },
       opcoes: { id: "opcoes", label: "Opções", ic: "⚙️", render: telaOpcoes }
     };
-    const ids = uso === "simples" ? ["comprar", ...EXTRAS.map(x => x[0]).filter(x => on.includes(x)), "avisos", "opcoes"] : ["comprar", "ofertas", "mercado", "carteira", "avisos", "economia", "opcoes"];
+    const ids = uso === "simples" ? ["agora", "comprar", ...EXTRAS.map(x => x[0]).filter(x => on.includes(x)), "avisos", "opcoes"] : ["agora", "comprar", "ofertas", "mercado", "carteira", "avisos", "economia", "opcoes"];
     P.tabs(root, ids.map(k => T[k]), "beneficios");
   }
 
