@@ -29,6 +29,16 @@ App pessoal (PWA) que junta cartões, programas de pontos, clubes, assinaturas, 
 - "O que vou fazer?": 8 situações (comida, mercado, compra online, lazer, carro, transporte, viagem, streaming). Cada uma mostra os benefícios fixos, as ofertas e o melhor cartão.
 - A faxina mostra um item por vez, com a pendência anotada. As opções são manter, corrigir, cancelei ou pular. A resposta vai para a caixa, como `carteira_item` com `pendencia: "—"`.
 
+## Links e Sam's hoje (v1.7)
+- Cada cartão e cada oferta tem um botão "Abrir" com o endereço oficial da loja. No celular, ele abre o app se estiver instalado.
+- Quando a oferta tem cupom, aparece "Copiar cupom"; quando tem página de regra, aparece "Regra".
+- "Promoções do Sam's hoje" fica na oferta do Sam's, na tela Mercado e na situação Mercado:
+  - lê o catálogo público do site do Sam's (`/api/catalog_system/pub/products/search`), sem login. Só vai o nome genérico do produto e a marca;
+  - promoção = preço menor que o "de" (ListPrice), com corte de 3%;
+  - soma o cupom ou portal de pontos válido para o Sam's;
+  - guarda o resultado 3 horas no aparelho.
+  - `connect-src` do CSP libera só `https://www.samsclub.com.br`.
+
 ## Mercado: internet × loja (v1.4)
 - Tela Mercado. O padronizado (limpeza, higiene, papel, enlatados, longa vida) vai para a loja online com o menor preço por unidade. Se a internet sair até 3% mais cara, ainda vai para a internet, porque chega em casa. Fruta, carne, pão e frios ficam sempre na loja física.
 - Lê `Mercado_Lista` e `Mercado_Precos`. Itens e preços lançados no app vão para a caixa com os tipos `mercado_item` e `mercado_preco`.
