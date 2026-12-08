@@ -861,9 +861,9 @@
       const ano = new Date().getFullYear(), doAno = M.economia.filter(e => e.data && e.data.getFullYear() === ano);
       const eco = doAno.reduce((s, e) => s + (e.eco || 0), 0), custo = M.itens.reduce((s, i) => { const m = mensal(i); return m === null ? s : s + m * 12; }, 0);
       const urg = AV.filter(a => a.nivel === "bad"), mostra = AV.filter(a => a.nivel !== "good").slice(0, 4);
-      el.innerHTML = `<section class="card topo"><p class="sub">Economia registrada em ${ano}</p>
-          <div class="totR"><span aria-hidden="true">💰</span><div><h2 class="${eco >= custo ? "up" : ""}">${P.brl(eco, 0)}</h2><div class="small muted">${doAno.length} usos · custo da carteira no ano ${P.brl(custo, 0)}</div></div></div>
-          <p class="small" style="margin:8px 0 0">${urg.length ? `<b class="down">${urg.length} ${urg.length === 1 ? "aviso urgente" : "avisos urgentes"}</b>: ${urg.slice(0, 2).map(a => E(a.t)).join(", ")}` : '<b class="up">Nada urgente agora</b>'}</p>
+      el.innerHTML = `<section class="card topo"><p class="sub">Hoje na carteira</p>
+          <div class="totR"><span aria-hidden="true">${urg.length ? "🔔" : "✅"}</span><div><h2 class="${urg.length ? "down" : "up"}">${urg.length ? `${urg.length} ${urg.length === 1 ? "aviso urgente" : "avisos urgentes"}` : "Nada urgente"}</h2><div class="small muted">${urg.length ? urg.slice(0, 2).map(a => E(a.t)).join(" · ") : "nenhuma renovação nos próximos 7 dias"}</div></div></div>
+          <p class="small" style="margin:8px 0 0">💰 Economia registrada em ${ano}: <b>${P.brl(eco, 0)}</b>${doAno.length ? ` (${doAno.length} usos)` : " (nenhum uso registrado ainda)"} · custo da carteira no ano ${P.brl(custo, 0)}</p>
           <div class="filters" style="margin-top:8px"><button class="btn small primary" data-ir="comprar">🛒 Vou comprar algo</button><button class="btn small" data-ir="${ir.economia}">📈 Ver economia</button></div></section>
         ${mostra.length ? `<h3 class="tit">Avisos</h3><div class="grade">${mostra.map(a => lb(a.ic, a.nivel === "bad" ? "#d64545" : "#c98a00", E(a.t), E(a.s || ""), a.n !== null && a.n !== undefined ? (a.n < 0 ? "venceu" : a.n === 0 ? "hoje" : a.n === 1 ? "amanhã" : a.n + " dias") : "", 'data-ir="avisos"')).join("")}</div>${AV.length > mostra.length ? `<p class="small" style="margin:-4px 0 8px"><button class="btn small" data-ir="avisos">Ver todos os avisos (${AV.length})</button></p>` : ""}` : ""}
         <div data-agora></div>${ecossistema()}`;
