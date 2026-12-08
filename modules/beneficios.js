@@ -43,7 +43,7 @@
   const ABAS = {
     itens: "Carteira_Itens!A1:Z600", ofertas: "Carteira_Ofertas!A1:Z3000", economia: "Carteira_Economia!A1:N5000", lojas: "Carteira_Lojas!A1:H600",
     buscas: "Carteira_Buscas!A1:K2000", promos: "Promos_Pontos!A1:L2000", mLista: "Mercado_Lista!A1:N800", mPrecos: "Mercado_Precos!A1:M8000",
-    anuidades: "Anuidades_Clubes!A1:K300", vip: "Cartoes_Beneficiarios!A1:I300", mAzul: "Milheiro_Azul_Versoes!A1:J300", mOutros: "Milheiro_Outros_Versoes!A1:K300"
+    anuidades: "Anuidades_Clubes!A1:K300", vip: "Cartoes_Beneficiarios!A1:I300", mAzul: "Milheiro_Azul_Versoes!A1:J300", mOutros: "Milheiro_Outros_Versoes!A1:K300", usados: "Beneficios_Usados!A1:M500"
   };
   const TIPOS_ITEM = [["Cartão", "💳", "cartao"], ["Programa de pontos", "✈️", "programa"], ["Clube", "🏷️", "clube"], ["Assinatura", "📺", "clube"],
     ["Cashback ou cupons", "💸", "portal"], ["Banco ou conta", "🏦", "beneficio"], ["Benefício", "⭐", "beneficio"]];
@@ -165,7 +165,10 @@
     // Economia registrada
     M.economia = tabela(raw.economia).map(o => ({ data: P.date(pega(o, "data")), quem: pega(o, "quem"), item: pega(o, "item", "vantagem"), loja: pega(o, "loja"), valor: P.num(pega(o, "valor_da_compra_r")), eco: P.num(pega(o, "economia_r")), pts: P.num(pega(o, "pontos")), prog: pega(o, "programa"), origem: pega(o, "origem"), selo: pega(o, "selo"), obs: pega(o, "observacao") }));
     C.todas().filter(o => o.tipo === "carteira_uso" && !/^lan[çc]ad/i.test(o.sit)).forEach(o => M.economia.push({ data: P.date(o.data), quem: o.quem, item: o.cartao, loja: o.extra.loja || "", valor: o.extra.compra ?? null, eco: o.valor, pts: o.pts, prog: o.extra.prog || "", origem: "Botão do app", selo: o.extra.selo || "Estimativa", obs: o.desc, pend: o.local ? "só neste aparelho" : "aguardando a rotina", partes: o.extra.partes || [] }));
-    M.economia.sort((a, b) => (b.data || 0) - (a.data || 0));
+    // Salas VIP e outros benefícios de aeroporto lançados no app de Viagens (aba Beneficios_Usados, a mesma planilha): lidos daqui, sem cópia.
+    // Colunas: Data · Viagem · Aeroporto · Trecho · Benefício · Quem · Cartão · Cobertura · Conta · US$ · Câmbio · Economia · Obs
+    (raw.usados || []).slice(1).filter(r => r && r[0]).forEach(r => { const S = k => String(r[k] ?? "").trim(), dol = /d[óo]lar/i.test(S(7)), eco = P.num(r[11]);
+      M.economia.push({ data: P.date(r[0]), quem: S(5), item: [S(6), "VIP: " + S(4)].filter(Boolean).join(" · "), loja: S(2) ? "Aeroporto " + S(2) : "", valor: null, eco: eco ?? (dol ? null : P.num(r[8])), pts: null, prog: "", origem: "App de Viagens (benefício VIP)", selo: "Real", obs: [S(1), S(3)].filter(Boolean).join(" · "), vip: true }); });    M.economia.sort((a, b) => (b.data || 0) - (a.data || 0));
     // Lojas que vocês mais usam (das faturas)
     M.lojas = tabela(raw.lojas).map(o => ({ nome: pega(o, "loja"), cat: pega(o, "categoria"), n: P.num(pega(o, "compras_em_12_meses", "compras_12m")), gasto: P.num(pega(o, "gasto_em_12_meses_r", "gasto_12m_r")), apelidos: lista(pega(o, "apelidos", "como_aparece_na_fatura")) })).filter(l => l.nome);
     M.merc = mercado(raw);
@@ -798,7 +801,7 @@
     el.innerHTML = `<section class="card"><h2>Economia em ${ano}</h2>
       <div class="tiles"><div class="tile"><div class="k">Economia registrada</div><div class="v">${P.brl(tot, 0)}</div><div class="d">${doAno.length} usos${semV ? ` · ${semV} sem valor (fora da soma)` : ""}</div></div>
       <div class="tile"><div class="k">Custo da carteira no ano</div><div class="v">${P.brl(M.itens.reduce((s, i) => { const m = mensal(i); return m === null ? s : s + m * 12; }, 0), 0)}</div><div class="d">só itens com valor</div></div></div>
-      ${explica("De onde vem a economia", 'Vem de duas fontes: o botão "Usei esta" e a conferência automática da rotina nas faturas e e-mails (cashback e pontos que caíram). A automática troca a estimativa pelo valor real quando acha.')}</section>
+      ${explica("De onde vem a economia", 'Vem de três fontes: o botão "Usei esta", a conferência automática da rotina nas faturas e e-mails (cashback e pontos que caíram) e as salas VIP lançadas no app de Viagens (aba Beneficios_Usados). A automática troca a estimativa pelo valor real quando acha.')}</section>
       <section class="card"><h2>Vale a pena manter?</h2><p class="sub">Economia registrada no ano − custo do ano. Negativo = está pagando mais do que usa (ou falta registrar o uso).</p>
       ${P.table(porItem, [{ h: "Item", f: x => E(x.i.nome) }, { h: "Economia", n: 1, f: x => P.brl(x.eco, 0) }, { h: "Custo/ano", n: 1, f: x => x.custoAno === null ? "—" : P.brl(x.custoAno, 0) }, { h: "Saldo", n: 1, f: x => x.i.camada === "programa" ? '<span class="small muted">pelo milheiro</span>' : x.saldo === null ? "—" : `<span class="${x.saldo < 0 ? "down" : "up"}">${P.brl(x.saldo, 0)}</span>` }], { empty: "Sem itens com custo ou uso registrado." })}</section>
       ${sec("eco:usos", "🧾", `Usos registrados (${M.economia.length})`, M.economia.length ? E(M.economia.slice(0, 2).map(e => e.item).filter(Boolean).join(" · ")) : "nenhum ainda",
@@ -844,8 +847,44 @@
       mercado: { id: "mercado", label: "Mercado", ic: "🧺", render: el => telaMercado(el, M) },
       opcoes: { id: "opcoes", label: "Opções", ic: "⚙️", render: telaOpcoes }
     };
-    const ids = uso === "simples" ? ["agora", "comprar", ...EXTRAS.map(x => x[0]).filter(x => on.includes(x)), "avisos", "opcoes"] : ["agora", "comprar", "ofertas", "mercado", "carteira", "avisos", "economia", "opcoes"];
-    P.tabs(root, ids.map(k => T[k]), "beneficios");
+    if (uso === "simples") { P.tabs(root, ["agora", "comprar", ...EXTRAS.map(x => x[0]).filter(x => on.includes(x)), "avisos", "opcoes"].map(k => T[k]), "beneficios"); return; }
+    // v7 (modo completo): 5 telas como no app de Viagens. Para você no meio; Ofertas+Mercado e Carteira+Economia viram tópicos; Opções ficam no menu ⋯
+    const topicos = (key, TT) => el => {
+      let sub = sessionStorage.getItem("cart2_" + key); if (!TT.some(t => t[0] === sub)) sub = TT[0][0];
+      el.innerHTML = `<div class="subtabs" role="group" aria-label="Tópicos">${TT.map(t => `<button data-s="${t[0]}"><span aria-hidden="true">${t[2]}</span> ${t[1]}</button>`).join("")}</div><div class="topBody"></div>`;
+      const body = el.querySelector(".topBody");
+      const go = s => { sub = s; sessionStorage.setItem("cart2_" + key, s); el.querySelectorAll("[data-s]").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === s)); body.innerHTML = ""; TT.find(x => x[0] === s)[3](body); };
+      el.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { go(b.dataset.s); window.scrollTo({ top: 0 }); });
+      go(sub);
+    };
+    const abre = (tab, key, sub) => { if (key) sessionStorage.setItem("cart2_" + key, sub); P.irPara(tab); };
+    const lb = (ic, cor, tit, sub, vr, at) => `<button type="button" class="lc" style="--c1:${cor}" ${at}><span class="em" aria-hidden="true">${ic}</span><span class="tx"><b>${tit}</b>${sub ? `<small>${sub}</small>` : ""}</span>${vr ? `<span class="vr">${vr}</span>` : ""}</button>`;
+    const ir = { agora: "agora", carteira: "carteira|cart|itens", economia: "carteira|cart|eco", ofertas: "ofertas|of|of", mercado: "ofertas|of|merc", comprar: "comprar" };
+    function paraVoce(el) {
+      const ano = new Date().getFullYear(), doAno = M.economia.filter(e => e.data && e.data.getFullYear() === ano);
+      const eco = doAno.reduce((s, e) => s + (e.eco || 0), 0), custo = M.itens.reduce((s, i) => { const m = mensal(i); return m === null ? s : s + m * 12; }, 0);
+      const urg = AV.filter(a => a.nivel === "bad"), mostra = urg.slice(0, 3);
+      el.innerHTML = `<section class="card topo"><p class="sub">Hoje na carteira</p>
+          <div class="totR"><span aria-hidden="true">${urg.length ? "🔔" : "✅"}</span><div><h2 class="${urg.length ? "down" : "up"}">${urg.length ? `${urg.length} ${urg.length === 1 ? "aviso urgente" : "avisos urgentes"}` : "Nada urgente"}</h2><div class="small muted">${urg.length ? urg.slice(0, 2).map(a => E(a.t)).join(" · ") : "nenhuma renovação nos próximos 7 dias"}</div></div></div>
+          <p class="small" style="margin:8px 0 0">💰 Economia registrada em ${ano}: <b>${P.brl(eco, 0)}</b>${doAno.length ? ` (${doAno.length} usos)` : " (nenhum uso registrado ainda)"} · custo da carteira no ano ${P.brl(custo, 0)}</p>
+          <div class="filters" style="margin-top:8px"><button class="btn small primary" data-ir="comprar">🛒 Vou comprar algo</button><button class="btn small" data-ir="${ir.economia}">📈 Ver economia</button></div></section>
+        ${mostra.length ? `<h3 class="tit">Urgente</h3><div class="grade">${mostra.map(a => lb(a.ic, a.nivel === "bad" ? "#d64545" : "#c98a00", E(a.t), E(a.s || ""), a.n !== null && a.n !== undefined ? (a.n < 0 ? "venceu" : a.n === 0 ? "hoje" : a.n === 1 ? "amanhã" : a.n + " dias") : "", 'data-ir="avisos"')).join("")}</div>${AV.length > mostra.length ? `<p class="small" style="margin:-4px 0 8px"><button class="btn small" data-ir="avisos">Ver todos os avisos (${AV.length})</button></p>` : ""}` : ""}
+        <div data-agora></div>${ecossistema()}`;
+      telaAgora(el.querySelector("[data-agora]"), M, AV);
+      el.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => { const [t, k, s] = b.dataset.ir.split("|"); abre(t, k, s); window.scrollTo(0, 0); });
+    }
+    const T2 = [
+      T.comprar,
+      { id: "ofertas", label: "Ofertas", ic: "🏷️", render: topicos("of", [["of", "Ofertas", "🏷️", el => telaOfertas(el, M)], ["merc", "Mercado", "🧺", el => telaMercado(el, M)]]) },
+      { id: "agora", label: "Para você", ic: "✨", ini: true, render: paraVoce },
+      { id: "carteira", label: "Carteira", ic: "💳", render: topicos("cart", [["itens", "Meus itens", "💳", el => telaCarteira(el, M)], ["eco", "Economia", "📈", el => telaEconomia(el, M)]]) },
+      T.avisos,
+      // Endereços antigos (#tab=economia, #tab=mercado, avisos de outros apps) continuam abrindo
+      { id: "economia", label: "Economia", ic: "📈", em: "carteira", render: el => { el.innerHTML = '<button type="button" data-volta style="margin:12px 0">‹ Voltar para Carteira</button><div></div>'; el.firstChild.onclick = () => P.irPara("carteira"); telaEconomia(el.lastChild, M); } },
+      { id: "mercado", label: "Mercado", ic: "🧺", em: "ofertas", render: el => { el.innerHTML = '<button type="button" data-volta style="margin:12px 0">‹ Voltar para Ofertas</button><div></div>'; el.firstChild.onclick = () => P.irPara("ofertas"); telaMercado(el.lastChild, M); } },
+      { id: "opcoes", label: "Opções", ic: "⚙️", em: "agora", render: telaOpcoes }
+    ];
+    P.tabs(root, T2, "beneficios2");
   }
 
   // Exposto para testes (sem dados pessoais)
