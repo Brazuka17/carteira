@@ -42,7 +42,7 @@
   /* ---------- Abas lidas ---------- */
   const ABAS = {
     itens: "Carteira_Itens!A1:Z600", ofertas: "Carteira_Ofertas!A1:Z3000", economia: "Carteira_Economia!A1:N5000", lojas: "Carteira_Lojas!A1:H600",
-    buscas: "Carteira_Buscas!A1:K2000", promos: "Promos_Pontos!A1:L2000", mLista: "Mercado_Lista!A1:N800", mPrecos: "Mercado_Precos!A1:M8000",
+    buscas: "Carteira_Buscas!A1:K2000", promos: "Promos_Pontos!A1:L2000", mLista: "Mercado_Lista!A1:P800", mPrecos: "Mercado_Precos!A1:M8000",
     anuidades: "Anuidades_Clubes!A1:K300", vip: "Cartoes_Beneficiarios!A1:I300", mAzul: "Milheiro_Azul_Versoes!A1:J300", mOutros: "Milheiro_Outros_Versoes!A1:K300", usados: "Beneficios_Usados!A1:M500"
   };
   const TIPOS_ITEM = [["Cartão", "💳", "cartao"], ["Programa de pontos", "✈️", "programa"], ["Clube", "🏷️", "clube"], ["Assinatura", "📺", "clube"],
@@ -69,7 +69,7 @@
   }
   const tipoInfo = k => TIPOS_V.find(t => t[0] === k) || TIPOS_V[5];
   const CATS = ["Mercado", "Restaurante e delivery", "Farmácia", "Combustível", "Transporte e Uber", "Estacionamento e pedágio", "Viagem", "Eletrônicos", "Casa", "Roupas", "Pets", "Cinema e lazer", "Streaming e assinaturas", "Educação", "Saúde", "Outros"];
-  const TIPOS_CX = [["carteira_uso", "✅", "Vantagem usada"], ["carteira_item", "💳", "Item da carteira"], ["carteira_oferta", "🏷️", "Oferta"], ["mercado_item", "🧺", "Item do mercado"], ["mercado_preco", "🏷️", "Preço de mercado"]];
+  const TIPOS_CX = [["carteira_uso", "✅", "Vantagem usada"], ["carteira_item", "💳", "Item da carteira"], ["carteira_oferta", "🏷️", "Oferta"], ["mercado_item", "🧺", "Item do mercado"], ["mercado_preco", "🏷️", "Preço de mercado"], ["mercado_estoque", "🏠", "Estoque em casa"]];
   // Mercado: o que precisa escolher na hora fica sempre na loja; o resto vai para onde o preço por unidade for menor
   const FRESCOS = /hortifruti|fruta|verdura|legume|carne|a[çc]ougue|peixe|frango|padaria|p[ãa]o|frios|feira|ovos/i;
   const CATS_MERC = ["Limpeza", "Higiene", "Papel", "Mercearia", "Bebidas", "Enlatados e conservas", "Laticínios longa vida", "Pet", "Hortifruti", "Carnes", "Padaria", "Frios", "Outros"];
@@ -180,9 +180,27 @@
   // Número com vírgula decimal ("0,065" é 0,065, não 65); número do Sheets passa direto
   const numBR = v => { if (typeof v === "number") return v; const s = String(v ?? "").trim(); if (!s) return null;
     const n = Number(/,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s); return isFinite(n) ? n : null; };
+  // Estoque estimado: a compra (ou o último ajuste) menos o consumo médio = quantidade ÷ dias que dura
+  const ACABANDO_DIAS = 7;
+  function estoque(i) {
+    if (!(i.freq > 0) || !(i.qtd > 0)) return null;
+    const taxa = i.qtd / i.freq, usaAj = i.aj !== null && i.ajData && (!i.ult || i.ajData >= i.ult);
+    const d0 = usaAj ? i.ajData : i.ult, q0 = usaAj ? i.aj : i.qtd; if (!d0) return null;
+    const passou = Math.max(0, (hoje0() - new Date(d0.toDateString())) / 864e5);
+    const emCasa = Math.max(0, q0 - taxa * passou), restam = Math.floor(emCasa / taxa + 1e-9);
+    const acaba = new Date(hoje0().getTime() + restam * 864e5);
+    // Avisa com até 7 dias de folga; item que dura pouco (ex.: 7 dias) avisa com ~1/3 do tempo, para não nascer "acabando"
+    const folga = Math.max(2, Math.min(ACABANDO_DIAS, Math.round(i.freq / 3)));
+    return { emCasa, restam, acaba, taxa, folga, ajuste: usaAj, st: restam <= 0 ? "acabou" : restam <= folga ? "acabando" : "ok" };
+  }
   function mercado(raw) {
     const its = tabela(raw.mLista).map(o => ({ id: String(pega(o, "id") || chave(pega(o, "item"))), nome: String(pega(o, "item")), cat: String(pega(o, "categoria")), marca: String(pega(o, "marca")), tam: String(pega(o, "tamanho")), un: String(pega(o, "unidade")),
-      onde: String(pega(o, "onde")), freq: P.num(pega(o, "frequencia_dias")), ult: P.date(pega(o, "ultima_compra")), origem: String(pega(o, "origem")), obs: String(pega(o, "observacao")), pend: "" })).filter(i => i.nome);
+      onde: String(pega(o, "onde")), freq: P.num(pega(o, "frequencia_dias")), ult: P.date(pega(o, "ultima_compra")), origem: String(pega(o, "origem")), obs: String(pega(o, "observacao")), pend: "",
+      quem: String(pega(o, "para_quem")), qtd: numBR(pega(o, "qtd_na_compra")), uEst: String(pega(o, "unid_estoque")), aj: numBR(pega(o, "em_casa_ajuste")), ajData: P.date(pega(o, "data_do_ajuste")) })).filter(i => i.nome);
+    // Ajuste de estoque feito no app e ainda não levado para a planilha: o mais recente vale
+    C.todas().filter(o => o.tipo === "mercado_estoque" && !/^lan[çc]ad/i.test(o.sit)).forEach(o => { const d = (o.extra && o.extra.d) || {}; const q = numBR(d.em_casa), dd = P.date(d.data || o.data);
+      const i = its.find(x => x.id === d.item_id); if (!i || q === null || q < 0 || !dd) return;
+      if (!i.ajData || dd >= i.ajData) { i.aj = q; i.ajData = dd; i.ajPend = o.local ? "só neste aparelho" : "aguardando a rotina"; } });
     const prs = tabela(raw.mPrecos).map(o => ({ data: P.date(pega(o, "data")), item: String(pega(o, "item_id")), loja: String(pega(o, "loja")), prod: String(pega(o, "produto")), emb: String(pega(o, "embalagem")),
       preco: P.num(pega(o, "preco_r")), qtd: numBR(pega(o, "qtd_unidades")), pu: numBR(pega(o, "preco_por_unidade")), un: String(pega(o, "unidade")), fonte: String(pega(o, "fonte")), selo: String(pega(o, "selo")), link: String(pega(o, "link")) }))
       .map(p => (p.preco > 0 && p.qtd > 0 ? { ...p, pu: p.preco / p.qtd } : p)).filter(p => p.item && p.pu > 0);
@@ -204,7 +222,7 @@
       else if (/internet|online/i.test(i.onde)) dest = "internet";
       else if (mo && mf) { dif = (mo.pu - mf.pu) / mf.pu; dest = dif <= 0.03 ? "internet" : "loja"; } // até 3% a mais na internet ainda compensa: chega em casa
       else if (mo) dest = "internet"; else if (mf) dest = "loja";
-      return { i, ps, mf, mo, dest, dif, fresco };
+      return { i, ps, mf, mo, dest, dif, fresco, est: estoque(i) };
     });
     const ultData = prs.map(p => p.data).filter(Boolean).sort((a, b) => b - a)[0] || null;
     return { linhas, nPrecos: prs.length, ultData, faltaAba: (raw.faltam || []).filter(x => /^Mercado_/.test(x)) };
@@ -215,6 +233,15 @@
     const net = L.filter(x => x.dest === "internet"), loja = L.filter(x => x.dest === "loja"), sem_ = L.filter(x => x.dest === "?");
     const un = p => p ? P.brl(p.pu, p.pu < 1 ? 3 : 2) + (p.un ? "/" + E(p.un) : "") : "—";
     const tg = t => CFG.telegram + "?text=" + encodeURIComponent(t);
+    // Em casa: ordem de quem acaba primeiro
+    const casa = L.filter(x => x.est).sort((a, b) => a.est.restam - b.est.restam), acab = casa.filter(x => x.est.st !== "ok"), okc = casa.filter(x => x.est.st === "ok");
+    const fmtQ = n => (Math.round(n * 10) / 10).toLocaleString("pt-BR");
+    const linhaCasa = x => { const e = x.est, mp = x.dest === "internet" ? x.mo : x.dest === "loja" ? x.mf || x.ps[0] : x.ps[0]; // a loja da regra internet × loja
+      return `<div class="item"><div class="lin" style="justify-content:space-between"><span class="t">${E(x.i.nome)}${x.i.quem && !/^casa$/i.test(x.i.quem) ? ` <span class="small muted">${E(x.i.quem)}</span>` : ""}${x.i.ajPend ? ` <span class="pill warn">${E(x.i.ajPend)}</span>` : ""}</span>
+        <span class="pill ${e.st === "ok" ? "good" : "warn"}">${e.st === "acabou" ? "acabou?" : e.restam === 1 ? "≈1 dia" : "≈" + e.restam + " dias"}</span></div>
+        <div class="m">≈ ${fmtQ(e.emCasa)} ${E(x.i.uEst || x.i.un || "un")} em casa${e.st === "ok" ? " · acaba por volta de " + P.dmy(e.acaba) : ""} · ${e.ajuste ? "ajuste de " + P.dmy(x.i.ajData) : "compra de " + P.dmy(x.i.ult)}, dura ~${x.i.freq} dias</div>
+        ${e.st !== "ok" ? `<div class="m">Comprar: ${mp ? `${E(mp.loja)} ${un(mp)}${/estim/i.test(mp.selo) ? " (≈)" : ""} · ${x.dest === "internet" ? "pedir pela internet" : x.dest === "loja" ? "comprar no mercado" : "comparar"}` : "sem preço ainda"}</div>` : ""}
+        <div class="filters"><button class="small" data-tenho="${E(x.i.id)}">Tenho…</button></div></div>`; };
     const porLoja = {}; net.forEach(x => { const k = x.mo ? x.mo.loja : "Escolher a loja"; (porLoja[k] = porLoja[k] || []).push(x); });
     const linha = x => `<div class="item"><div class="lin" style="justify-content:space-between"><span class="t">${E(x.i.nome)}${x.i.tam ? ` <span class="small muted">${E(x.i.tam)}</span>` : ""}${x.i.pend ? ` <span class="pill warn">${E(x.i.pend)}</span>` : ""}</span>
       ${x.dif !== null ? `<span class="pill ${x.dif <= 0 ? "good" : "warn"}">${x.dif <= 0 ? P.pct(-x.dif, 0) + " mais barato online" : P.pct(x.dif, 0) + " mais caro online"}</span>` : x.fresco ? '<span class="pill">escolher na hora</span>' : ""}</div>
@@ -223,9 +250,15 @@
       <p class="sub">O padronizado (limpeza, higiene, papel, enlatados, longa vida) chega em casa. No Assaí fica o que precisa escolher: fruta, carne, pão, frios. Menos carrinho, menos peso, menos tempo.</p>
       <div class="tiles"><div class="tile"><div class="k">Pedir pela internet</div><div class="v">${net.length}</div><div class="d">itens</div></div>
       <div class="tile"><div class="k">Comprar no mercado</div><div class="v">${loja.length}</div><div class="d">itens</div></div>
+      <div class="tile"><div class="k">Acabando em casa</div><div class="v">${acab.length}</div><div class="d">${casa.length} itens acompanhados</div></div>
       <div class="tile"><div class="k">Preços lidos</div><div class="v">${G.nPrecos}</div><div class="d">${G.ultData ? "último em " + P.dmy(G.ultData) : "nenhum ainda"}</div></div></div>
       ${G.faltaAba.length ? `<p class="aviso small">Ainda não existe na planilha: ${E(G.faltaAba.join(", "))}.</p>` : ""}
       <div class="filters"><button class="primary small" data-sams>🏷️ Promoções do Sam's hoje</button><button class="small" data-novo>➕ Item da lista</button><button class="small" data-preco>🏷️ Registrar preço</button><a class="btn small" href="${E(tg("mercado: comparar preços agora"))}" target="_blank" rel="noopener noreferrer">🔎 Comparar agora</a></div></section>
+      ${sec("mer:casa", "🏠", `Em casa (${casa.length})`, acab.length ? `${acab.length} acabando: ` + E(acab.slice(0, 3).map(x => x.i.nome).join(" · ")) : casa.length ? "nada acabando" : "sem estimativa ainda",
+        casa.length ? `${acab.length ? `<h3 class="catv">Acabando</h3><div class="list">${acab.map(linhaCasa).join("")}</div>` : ""}
+          ${okc.length ? `<h3 class="catv">Tem em casa</h3><div class="list">${okc.map(linhaCasa).join("")}</div>` : ""}
+          <p class="small muted">Estimativa: a última compra (ou o seu último ajuste) menos o consumo médio. Errou? Toque em "Tenho…" e diga quanto tem. O ajuste vai para a caixa de entrada e a rotina leva para a planilha.</p>`
+          : '<p class="empty">Nenhum item com quantidade e duração ainda.</p>', true)}
       ${sec("mer:net", "📦", `Pedir pela internet (${net.length})`, Object.keys(porLoja).map(E).join(" · ") || "nada ainda",
         Object.keys(porLoja).length ? Object.entries(porLoja).map(([lj, xs]) => `<h3>${E(lj)} <span class="small muted">(${xs.length})</span></h3><div class="list">${xs.map(linha).join("")}</div>`).join("") + `<p class="small muted">Junte tudo num pedido grande por loja, para o frete não comer a economia.</p>` : '<p class="empty">Nada ainda.</p>', true)}
       ${sec("mer:loja", "🛒", `Comprar no mercado (${loja.length})`, loja.length ? E(loja.slice(0, 3).map(x => x.i.nome).join(" · ")) : "nada ainda", loja.length ? `<div class="list">${loja.map(linha).join("")}</div>` : '<p class="empty">Nada ainda.</p>')}
@@ -252,6 +285,7 @@
     el.querySelector("[data-novo]").onclick = () => formMercItem();
     el.querySelector("[data-preco]").onclick = () => formMercPreco(L);
     el.querySelector("[data-sams]").onclick = () => samsHoje(M);
+    el.querySelectorAll("[data-tenho]").forEach(b => b.onclick = () => formEstoque(L.find(x => x.i.id === b.dataset.tenho)));
     // "Ver no ranking" das ofertas de mercado leva a loja para a tela Comprar
     el.querySelectorAll("[data-rk]").forEach(b => b.onclick = () => { const q = ls("paineis_cart_q", { loja: "", valor: "", cat: "", quem: CFG.pessoas[0] }); q.loja = b.dataset.rk; gv("paineis_cart_q", q); P.irPara("comprar"); window.scrollTo(0, 0); });
     lembra(el);
@@ -268,6 +302,20 @@
       <p class="tudo small muted" data-m role="status"></p><button class="primary tudo">Salvar</button></form><p class="small muted">Aparece na hora. A rotina leva para a aba Mercado_Lista e procura os preços.</p>`);
     d.querySelector("form").onsubmit = ev => { ev.preventDefault(); const x = Object.fromEntries(new FormData(ev.target)); x.item = x.item.trim(); if (!x.item) return;
       if (!C.add("mercado_item", { data: ymd(new Date()), cartao: x.item, desc: "Mercado: " + x.item, extra: { d: x } })) return; d.close(); P.redesenha(); };
+  }
+
+  function formEstoque(x) {
+    if (!x) return;
+    const u = x.i.uEst || x.i.un || "un", e = x.est;
+    const d = P.janela("🏠 Quanto tem em casa", `<form class="formb">
+      <p class="tudo"><b>${E(x.i.nome)}</b><br><span class="small muted">O app estima ≈ ${e ? (Math.round(e.emCasa * 10) / 10).toLocaleString("pt-BR") : "?"} ${E(u)}.</span></p>
+      <label>Tenho agora (${E(u)})<input name="em_casa" required inputmode="decimal" placeholder="Ex.: 3"></label>
+      <label>Dura quantos dias (uma compra)<input name="frequencia_dias" inputmode="numeric" value="${x.i.freq || ""}"></label>
+      <p class="tudo small muted" data-m role="status"></p><button class="primary tudo">Salvar</button></form><p class="small muted">Aparece na hora. A rotina leva para a aba Mercado_Lista.</p>`);
+    d.querySelector("form").onsubmit = ev => { ev.preventDefault(); const f = Object.fromEntries(new FormData(ev.target)), q = numBR(f.em_casa), fr = numBR(f.frequencia_dias), msg = d.querySelector("[data-m]");
+      if (q === null || q < 0) { msg.textContent = "Diga quanto tem com um número (0 se acabou)."; return; }
+      const z = { item_id: x.i.id, item: x.i.nome, em_casa: q, unidade: u, data: ymd(new Date()) }; if (fr > 0 && fr !== x.i.freq) z.frequencia_dias = fr;
+      if (!C.add("mercado_estoque", { data: z.data, cartao: x.i.nome, desc: `Estoque: ${x.i.nome} = ${q} ${u}`, extra: { d: z } })) return; d.close(); P.redesenha(); };
   }
 
   function formMercPreco(L) {
