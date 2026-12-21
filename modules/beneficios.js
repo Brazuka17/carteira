@@ -72,7 +72,12 @@
   const TIPOS_CX = [["carteira_uso", "✅", "Vantagem usada"], ["carteira_item", "💳", "Item da carteira"], ["carteira_oferta", "🏷️", "Oferta"], ["mercado_item", "🧺", "Item do mercado"], ["mercado_preco", "🏷️", "Preço de mercado"], ["mercado_estoque", "🏠", "Estoque em casa"]];
   // Mercado: o que precisa escolher na hora fica sempre na loja; o resto vai para onde o preço por unidade for menor
   const FRESCOS = /hortifruti|fruta|verdura|legume|carne|a[çc]ougue|peixe|frango|padaria|p[ãa]o|frios|feira|ovos/i;
-  const CATS_MERC = ["Limpeza", "Higiene", "Papel", "Mercearia", "Bebidas", "Enlatados e conservas", "Laticínios longa vida", "Pet", "Hortifruti", "Carnes", "Padaria", "Frios", "Outros"];
+  // Categorias da casa: [nome na tela, ícone, o que cai nela]. A primeira que combinar vale; "Higiene" da planilha aparece como Cuidados pessoais
+  const GRUPOS = [["Congelados", "❄️", /congelad/], ["Leites e laticínios", "🥛", /longa vida|latic|leite/], ["Frios", "🧀", /frios/], ["Padaria", "🍞", /padaria|pao/], ["Hortifruti", "🍎", /horti|fruta|verdura|legume/], ["Carnes", "🥩", /carne|acougue|peixe|frango/],
+    ["Mercearia", "🍚", /mercearia/], ["Enlatados e conservas", "🥫", /enlatad|conserva/], ["Bebidas", "🥤", /bebida/], ["Cuidados pessoais", "🧴", /higiene|cuidado|pessoa/], ["Limpeza", "🧽", /limpeza/], ["Papel", "🧻", /papel/], ["Pet", "🐾", /\bpet/], ["Outros", "📦", /./]];
+  const grupoDe = cat => GRUPOS.find(g => g[2].test(sem(cat))) || GRUPOS[GRUPOS.length - 1];
+  const CATS_MERC = GRUPOS.map(g => g[0]);
+  let casaFiltro = "", casaDesfaz = null; // filtro da parte "Em casa" e último ajuste feito na barra (só enquanto o app está aberto)
   const LOJA_FISICA = /assa[íi]|atacad[ãa]o|loja|mercado f[íi]sico/i; // referência da loja onde vocês vão
   const FRETE = [["Sam's", "pedido mínimo e frete a conferir no app com o CEP de casa (em 2022: mínimo R$ 150, frete R$ 24,90, grátis acima de R$ 749,99)"],
     ["Mercado Livre", "Supermercado com frete grátis a partir de ~R$ 199 (regra de 2025; o Meli+ não costuma cobrir supermercado)"],
@@ -200,7 +205,7 @@
     // Ajuste de estoque feito no app e ainda não levado para a planilha: o mais recente vale
     C.todas().filter(o => o.tipo === "mercado_estoque" && !/^lan[çc]ad/i.test(o.sit)).forEach(o => { const d = (o.extra && o.extra.d) || {}; const q = numBR(d.em_casa), dd = P.date(d.data || o.data);
       const i = its.find(x => x.id === d.item_id); if (!i || q === null || q < 0 || !dd) return;
-      if (!i.ajData || dd >= i.ajData) { i.aj = q; i.ajData = dd; i.ajPend = o.local ? "só neste aparelho" : "aguardando a rotina"; } });
+      if (!i.ajData || dd >= i.ajData) { i.aj = q; i.ajData = dd; const fr = numBR(d.frequencia_dias); if (fr > 0) i.freq = fr; if (d.categoria) i.cat = String(d.categoria); i.ajPend = o.local ? "só neste aparelho" : "aguardando a rotina"; } });
     const prs = tabela(raw.mPrecos).map(o => ({ data: P.date(pega(o, "data")), item: String(pega(o, "item_id")), loja: String(pega(o, "loja")), prod: String(pega(o, "produto")), emb: String(pega(o, "embalagem")),
       preco: P.num(pega(o, "preco_r")), qtd: numBR(pega(o, "qtd_unidades")), pu: numBR(pega(o, "preco_por_unidade")), un: String(pega(o, "unidade")), fonte: String(pega(o, "fonte")), selo: String(pega(o, "selo")), link: String(pega(o, "link")) }))
       .map(p => (p.preco > 0 && p.qtd > 0 ? { ...p, pu: p.preco / p.qtd } : p)).filter(p => p.item && p.pu > 0);
@@ -234,14 +239,23 @@
     const un = p => p ? P.brl(p.pu, p.pu < 1 ? 3 : 2) + (p.un ? "/" + E(p.un) : "") : "—";
     const tg = t => CFG.telegram + "?text=" + encodeURIComponent(t);
     // Em casa: ordem de quem acaba primeiro
-    const casa = L.filter(x => x.est).sort((a, b) => a.est.restam - b.est.restam), acab = casa.filter(x => x.est.st !== "ok"), okc = casa.filter(x => x.est.st === "ok");
+    const casa = L.filter(x => x.est).sort((a, b) => a.est.restam - b.est.restam), acab = casa.filter(x => x.est.st !== "ok");
+    // Agrupa por categoria, em ordem de nome (o item não muda de lugar quando a barra é arrastada)
+    const porCat = (xs, f) => GRUPOS.map(g => [g, xs.filter(x => grupoDe(x.i.cat) === g).sort((a, b) => a.i.nome.localeCompare(b.i.nome, "pt-BR"))]).filter(z => z[1].length)
+      .map(([g, ys]) => `<h3 class="catv"><span aria-hidden="true">${g[1]}</span><span>${E(g[0])}</span><span class="small muted">${ys.length}</span></h3><div class="list">${ys.map(f).join("")}</div>`).join("");
+    const catsCasa = GRUPOS.filter(g => casa.some(x => grupoDe(x.i.cat) === g));
+    if (casaFiltro && casaFiltro !== "!" && !catsCasa.some(g => g[0] === casaFiltro)) casaFiltro = "";
+    const vis = casa.filter(x => !casaFiltro || (casaFiltro === "!" ? x.est.st !== "ok" : grupoDe(x.i.cat)[0] === casaFiltro));
+    const chipC = (v, t) => `<button type="button" class="chip" data-cf="${E(v)}" aria-pressed="${casaFiltro === v}">${t}</button>`;
+    const diasT = n => n <= 0 ? "acabou?" : n === 1 ? "≈1 dia" : "≈" + n + " dias";
     const fmtQ = n => (Math.round(n * 10) / 10).toLocaleString("pt-BR");
     const linhaCasa = x => { const e = x.est, mp = x.dest === "internet" ? x.mo : x.dest === "loja" ? x.mf || x.ps[0] : x.ps[0]; // a loja da regra internet × loja
       return `<div class="item"><div class="lin" style="justify-content:space-between"><span class="t">${E(x.i.nome)}${x.i.quem && !/^casa$/i.test(x.i.quem) ? ` <span class="small muted">${E(x.i.quem)}</span>` : ""}${x.i.ajPend ? ` <span class="pill warn">${E(x.i.ajPend)}</span>` : ""}</span>
-        <span class="pill ${e.st === "ok" ? "good" : "warn"}">${e.st === "acabou" ? "acabou?" : e.restam === 1 ? "≈1 dia" : "≈" + e.restam + " dias"}</span></div>
-        <div class="m">≈ ${fmtQ(e.emCasa)} ${E(x.i.uEst || x.i.un || "un")} em casa${e.st === "ok" ? " · acaba por volta de " + P.dmy(e.acaba) : ""} · ${e.ajuste ? "ajuste de " + P.dmy(x.i.ajData) : "compra de " + P.dmy(x.i.ult)}, dura ~${x.i.freq} dias</div>
+        <span class="pill ${e.st === "ok" ? "good" : "warn"}" data-dias>${diasT(e.restam)}</span></div>
+        <div class="nivel"><input type="range" data-barra="${E(x.i.id)}" min="0" max="${barraMax(x)}" step="${barraPasso(x)}" value="${e.emCasa}" style="--p:${Math.min(100, e.emCasa / barraMax(x) * 100)}%" class="${e.st === "ok" ? "" : "baixo"}" aria-label="Quanto ainda tem de ${E(x.i.nome)}"><output data-qt>${fmtQ(e.emCasa)} ${E(x.i.uEst || x.i.un || "un")}</output></div>
+        <div class="m">${e.st === "ok" ? "Acaba por volta de " + P.dmy(e.acaba) + " · " : ""}${e.ajuste ? "ajuste de " + P.dmy(x.i.ajData) : "compra de " + P.dmy(x.i.ult)}, dura ~${x.i.freq} dias</div>
         ${e.st !== "ok" ? `<div class="m">Comprar: ${mp ? `${E(mp.loja)} ${un(mp)}${/estim/i.test(mp.selo) ? " (≈)" : ""} · ${x.dest === "internet" ? "pedir pela internet" : x.dest === "loja" ? "comprar no mercado" : "comparar"}` : "sem preço ainda"}</div>` : ""}
-        <div class="filters"><button class="small" data-tenho="${E(x.i.id)}">Tenho…</button></div></div>`; };
+        <div class="filters"><button class="small" data-tenho="${E(x.i.id)}">Tenho…</button>${casaDesfaz && casaDesfaz.item === x.i.id ? '<button class="small" data-desfaz>↩ Desfazer</button>' : ""}</div></div>`; };
     const porLoja = {}; net.forEach(x => { const k = x.mo ? x.mo.loja : "Escolher a loja"; (porLoja[k] = porLoja[k] || []).push(x); });
     const linha = x => `<div class="item"><div class="lin" style="justify-content:space-between"><span class="t">${E(x.i.nome)}${x.i.tam ? ` <span class="small muted">${E(x.i.tam)}</span>` : ""}${x.i.pend ? ` <span class="pill warn">${E(x.i.pend)}</span>` : ""}</span>
       ${x.dif !== null ? `<span class="pill ${x.dif <= 0 ? "good" : "warn"}">${x.dif <= 0 ? P.pct(-x.dif, 0) + " mais barato online" : P.pct(x.dif, 0) + " mais caro online"}</span>` : x.fresco ? '<span class="pill">escolher na hora</span>' : ""}</div>
@@ -255,13 +269,13 @@
       ${G.faltaAba.length ? `<p class="aviso small">Ainda não existe na planilha: ${E(G.faltaAba.join(", "))}.</p>` : ""}
       <div class="filters"><button class="primary small" data-sams>🏷️ Promoções do Sam's hoje</button><button class="small" data-novo>➕ Item da lista</button><button class="small" data-preco>🏷️ Registrar preço</button><a class="btn small" href="${E(tg("mercado: comparar preços agora"))}" target="_blank" rel="noopener noreferrer">🔎 Comparar agora</a></div></section>
       ${sec("mer:casa", "🏠", `Em casa (${casa.length})`, acab.length ? `${acab.length} acabando: ` + E(acab.slice(0, 3).map(x => x.i.nome).join(" · ")) : casa.length ? "nada acabando" : "sem estimativa ainda",
-        casa.length ? `${acab.length ? `<h3 class="catv">Acabando</h3><div class="list">${acab.map(linhaCasa).join("")}</div>` : ""}
-          ${okc.length ? `<h3 class="catv">Tem em casa</h3><div class="list">${okc.map(linhaCasa).join("")}</div>` : ""}
-          <p class="small muted">Estimativa: a última compra (ou o seu último ajuste) menos o consumo médio. Errou? Toque em "Tenho…" e diga quanto tem. O ajuste vai para a caixa de entrada e a rotina leva para a planilha.</p>`
+        casa.length ? `<div class="filters" role="group" aria-label="Filtrar por categoria">${chipC("", "Tudo")}${chipC("!", "⚠️ Acabando (" + acab.length + ")")}${catsCasa.map(g => chipC(g[0], g[1] + " " + E(g[0]))).join("")}</div>
+          ${vis.length ? porCat(vis, linhaCasa) : '<p class="empty">Nada acabando.</p>'}
+          <p class="small muted">Arraste a barra até mais ou menos o que ainda tem. O app refaz a conta de quando acaba. Para o número exato, a duração ou a categoria, toque em "Tenho…". O ajuste vai para a caixa de entrada e a rotina leva para a planilha.</p>`
           : '<p class="empty">Nenhum item com quantidade e duração ainda.</p>', true)}
       ${sec("mer:net", "📦", `Pedir pela internet (${net.length})`, Object.keys(porLoja).map(E).join(" · ") || "nada ainda",
         Object.keys(porLoja).length ? Object.entries(porLoja).map(([lj, xs]) => `<h3>${E(lj)} <span class="small muted">(${xs.length})</span></h3><div class="list">${xs.map(linha).join("")}</div>`).join("") + `<p class="small muted">Junte tudo num pedido grande por loja, para o frete não comer a economia.</p>` : '<p class="empty">Nada ainda.</p>', true)}
-      ${sec("mer:loja", "🛒", `Comprar no mercado (${loja.length})`, loja.length ? E(loja.slice(0, 3).map(x => x.i.nome).join(" · ")) : "nada ainda", loja.length ? `<div class="list">${loja.map(linha).join("")}</div>` : '<p class="empty">Nada ainda.</p>')}
+      ${sec("mer:loja", "🛒", `Comprar no mercado (${loja.length})`, loja.length ? E(loja.slice(0, 3).map(x => x.i.nome).join(" · ")) : "nada ainda", loja.length ? porCat(loja, linha) : '<p class="empty">Nada ainda.</p>')}
       ${sem_.length ? sec("mer:sem", "❔", `Sem preço para comparar (${sem_.length})`, E(sem_.slice(0, 3).map(x => x.i.nome).join(" · ")), `<div class="list">${sem_.map(linha).join("")}</div><p class="small muted">A rotina procura o preço; você também pode mandar print.</p>`) : ""}
       ${(() => { // Ofertas que valem para o mercado: separa o que vale na compra do que vale só ao assinar ou renovar o clube
         const ehMerc = o => /mercado|supermerc/i.test(o.cat) || /sam'?s|mercado livre|assa[íi]|atacad|amazon|ifood|carrefour|p[ãa]o de a[çc]/i.test(o.loja);
@@ -279,13 +293,21 @@
         <div class="item"><b>📱 App Meu Assaí</b><div class="m">Se o app mostrar as compras, mande print pelo Telegram.</div></div></div>`)}
       ${sec("mer:tudo", "📋", `Todos os itens (${L.length})`, "preço por unidade em cada loja", `<input type="search" data-q placeholder="Buscar item" aria-label="Buscar item do mercado" style="width:100%"><div data-l></div>`)}
       ${explica("Como a escolha é feita", "Compara o último preço por unidade (litro, kg, rolo, metro) de cada loja. Se a internet sair até 3% mais cara, ainda vai para a internet, porque chega em casa e poupa tempo e peso. Fruta, carne, pão e frios ficam sempre na loja. Preço do Assaí vem do cupom; sem cupom, usa o Atacadão como referência e marca (≈). iFood e Amazon entram por print, porque os sites bloqueiam leitura automática.")}`;
-    const desenha = () => { const q = sem(S.q), xs = L.filter(x => !q || sem(x.i.nome + " " + x.i.marca + " " + x.i.cat).includes(q));
-      el.querySelector("[data-l]").innerHTML = xs.length ? `<div class="list">${xs.map(linha).join("")}</div>` : '<p class="empty">Nenhum item.</p>'; };
+    const desenha = () => { const q = sem(S.q), xs = L.filter(x => !q || sem(x.i.nome + " " + x.i.marca + " " + x.i.cat + " " + grupoDe(x.i.cat)[0]).includes(q));
+      el.querySelector("[data-l]").innerHTML = xs.length ? porCat(xs, linha) : '<p class="empty">Nenhum item.</p>'; };
     el.querySelector("[data-q]").oninput = e => { S.q = e.target.value; desenha(); }; desenha();
     el.querySelector("[data-novo]").onclick = () => formMercItem();
     el.querySelector("[data-preco]").onclick = () => formMercPreco(L);
     el.querySelector("[data-sams]").onclick = () => samsHoje(M);
     el.querySelectorAll("[data-tenho]").forEach(b => b.onclick = () => formEstoque(L.find(x => x.i.id === b.dataset.tenho)));
+    el.querySelectorAll("[data-cf]").forEach(b => b.onclick = () => { casaFiltro = b.dataset.cf; P.redesenha(); });
+    // Barra: enquanto arrasta, só mostra a conta; grava ao soltar
+    el.querySelectorAll("[data-barra]").forEach(r => { const x = L.find(y => y.i.id === r.dataset.barra), it = r.closest(".item"), u = x.i.uEst || x.i.un || "un";
+      const mostra = () => { const v = +r.value, n = Math.floor(v / x.est.taxa + 1e-9), baixo = n <= x.est.folga; r.style.setProperty("--p", v / +r.max * 100 + "%"); r.classList.toggle("baixo", baixo);
+        it.querySelector("[data-qt]").textContent = fmtQ(v) + " " + u; const p = it.querySelector("[data-dias]"); p.textContent = diasT(n); p.className = "pill " + (baixo ? "warn" : "good"); r.setAttribute("aria-valuetext", fmtQ(v) + " " + u + ", " + diasT(n)); };
+      r.oninput = mostra;
+      r.onchange = () => { const foco = document.activeElement === r, id = x.i.id; if (!gravaEstoque(x, +r.value)) return; P.redesenha(); if (foco) { const n = [...document.querySelectorAll("[data-barra]")].find(y => y.dataset.nivel === id); if (n) n.focus({ preventScroll: true }); } }; });
+    el.querySelectorAll("[data-desfaz]").forEach(b => b.onclick = () => { const z = casaDesfaz; casaDesfaz = null; C.apagar(z.novo); z.antes.forEach(o => C.add("mercado_estoque", { data: o.data, cartao: o.cartao, desc: o.desc, extra: o.extra })); P.redesenha(); });
     // "Ver no ranking" das ofertas de mercado leva a loja para a tela Comprar
     el.querySelectorAll("[data-rk]").forEach(b => b.onclick = () => { const q = ls("paineis_cart_q", { loja: "", valor: "", cat: "", quem: CFG.pessoas[0] }); q.loja = b.dataset.rk; gv("paineis_cart_q", q); P.irPara("comprar"); window.scrollTo(0, 0); });
     lembra(el);
@@ -304,6 +326,18 @@
       if (!C.add("mercado_item", { data: ymd(new Date()), cartao: x.item, desc: "Mercado: " + x.item, extra: { d: x } })) return; d.close(); P.redesenha(); };
   }
 
+  // Barra: item contado (3 ou mais) anda de 1 em 1; o resto, de 10 em 10%
+  const barraMax = x => Math.max(x.i.qtd, Math.ceil(x.est.emCasa));
+  const barraPasso = x => x.i.qtd >= 3 ? 1 : 0.1;
+  // Um ajuste por item na fila: o novo substitui o que ainda não saiu deste aparelho, sem perder duração e categoria já corrigidas
+  function gravaEstoque(x, q, mais) {
+    const u = x.i.uEst || x.i.un || "un", hoje = ymd(new Date()); q = Math.round(q * 100) / 100;
+    const antes = C.fila().filter(o => o.tipo === "mercado_estoque" && o.extra && o.extra.d && o.extra.d.item_id === x.i.id), h = {};
+    antes.forEach(o => ["frequencia_dias", "categoria"].forEach(k => { if (o.extra.d[k]) h[k] = o.extra.d[k]; }));
+    const novo = C.add("mercado_estoque", { data: hoje, cartao: x.i.nome, desc: `Estoque: ${x.i.nome} = ${String(q).replace(".", ",")} ${u}`, extra: { d: { item_id: x.i.id, item: x.i.nome, em_casa: q, unidade: u, data: hoje, ...h, ...mais } } });
+    if (!novo) return false;
+    antes.forEach(o => C.apagar(o)); casaDesfaz = { item: x.i.id, novo, antes }; return true;
+  }
   function formEstoque(x) {
     if (!x) return;
     const u = x.i.uEst || x.i.un || "un", e = x.est;
@@ -311,11 +345,12 @@
       <p class="tudo"><b>${E(x.i.nome)}</b><br><span class="small muted">O app estima ≈ ${e ? (Math.round(e.emCasa * 10) / 10).toLocaleString("pt-BR") : "?"} ${E(u)}.</span></p>
       <label>Tenho agora (${E(u)})<input name="em_casa" required inputmode="decimal" placeholder="Ex.: 3"></label>
       <label>Dura quantos dias (uma compra)<input name="frequencia_dias" inputmode="numeric" value="${x.i.freq || ""}"></label>
+      <label class="tudo">Categoria<select name="categoria">${CATS_MERC.map(c => `<option ${c === grupoDe(x.i.cat)[0] ? "selected" : ""}>${E(c)}</option>`).join("")}</select></label>
       <p class="tudo small muted" data-m role="status"></p><button class="primary tudo">Salvar</button></form><p class="small muted">Aparece na hora. A rotina leva para a aba Mercado_Lista.</p>`);
     d.querySelector("form").onsubmit = ev => { ev.preventDefault(); const f = Object.fromEntries(new FormData(ev.target)), q = numBR(f.em_casa), fr = numBR(f.frequencia_dias), msg = d.querySelector("[data-m]");
       if (q === null || q < 0) { msg.textContent = "Diga quanto tem com um número (0 se acabou)."; return; }
-      const z = { item_id: x.i.id, item: x.i.nome, em_casa: q, unidade: u, data: ymd(new Date()) }; if (fr > 0 && fr !== x.i.freq) z.frequencia_dias = fr;
-      if (!C.add("mercado_estoque", { data: z.data, cartao: x.i.nome, desc: `Estoque: ${x.i.nome} = ${q} ${u}`, extra: { d: z } })) return; d.close(); P.redesenha(); };
+      const z = {}; if (fr > 0 && fr !== x.i.freq) z.frequencia_dias = fr; if (f.categoria !== grupoDe(x.i.cat)[0]) z.categoria = f.categoria;
+      if (!gravaEstoque(x, q, z)) return; d.close(); P.redesenha(); };
   }
 
   function formMercPreco(L) {
